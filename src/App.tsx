@@ -35,10 +35,12 @@ import { KnowledgeNode } from "./components/KnowledgeNode";
 import { DetailPanel } from "./components/DetailPanel";
 import { BehaviorBoard } from "./components/BehaviorBoard";
 import { AgentGraph } from "./components/AgentGraph";
+import { EnglishReview } from "./components/EnglishReview";
 
 const allNodes = flatten(knowledge);
 const topicCount = allNodes.length - knowledge.length;
 const storageKey = "my-learning-map-v1";
+type View = "explore" | "progress";
 function loadProgress(): { learned: string[]; recent: string[] } {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
@@ -64,7 +66,7 @@ export default function App() {
   const [expanded, setExpanded] = useState<string[]>([]);
   const [progress, setProgress] = useState(loadProgress);
   const [query, setQuery] = useState("");
-  const [view, setView] = useState<"explore" | "progress">("explore");
+  const [view, setView] = useState<View>("explore");
   const [menuOpen, setMenuOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
@@ -74,6 +76,7 @@ export default function App() {
   const path = useMemo(() => findPath(knowledge, selectedId), [selectedId]);
   const domain = path[0];
   const selected = path[path.length - 1];
+  const isReview = domain?.id === "english-review";
   const theme = themes[domain?.id ?? "ml"];
   const learnedTopics = progress.learned.filter(
     (id) => !knowledge.some((node) => node.id === id),
@@ -137,7 +140,7 @@ export default function App() {
       ),
     }));
   }
-  function home(nextView: "explore" | "progress" = "explore") {
+  function home(nextView: View = "explore") {
     setSelectedId("");
     setView(nextView);
     setMenuOpen(false);
@@ -278,7 +281,7 @@ export default function App() {
             </span>
             <ChevronRight size={14} />
             <span className="muted">
-              {domain ? "Knowledge map" : "Overview"}
+              {isReview ? "Practice" : domain ? "Knowledge map" : "Overview"}
             </span>
           </div>
           <div className="search-wrap">
@@ -394,12 +397,19 @@ export default function App() {
               <div className="hero-copy">
                 <div className="hero-kicker">
                   <span />
-                  {domain
-                    ? `CHAPTER 0${knowledge.indexOf(domain) + 1} · ${theme.name.toUpperCase()}`
-                    : "YOUR LEARNING JOURNEY"}
+                  {isReview
+                    ? "DAILY ENGLISH PRACTICE"
+                    : domain
+                      ? `CHAPTER ${String(knowledge.indexOf(domain) + 1).padStart(2, "0")} · ${theme.name.toUpperCase()}`
+                      : "YOUR LEARNING JOURNEY"}
                 </div>
                 <h1>
-                  {domain ? (
+                  {isReview ? (
+                    <>
+                      Daily English
+                      <span>Expression review.</span>
+                    </>
+                  ) : domain ? (
                     <>
                       {domain.title}
                       <span>{domain.subtitle}.</span>
@@ -416,10 +426,9 @@ export default function App() {
                 <div className="hero-bottom">
                   <span>
                     <GitBranch size={14} />
-                    {domain
-                      ? flatten(domain.children ?? []).length
-                      : learnedTopics}{" "}
-                    {domain ? "topics to discover" : "connections made"}
+                    {isReview
+                      ? "10 random expressions"
+                      : `${domain ? flatten(domain.children ?? []).length : learnedTopics} ${domain ? "topics to discover" : "connections made"}`}
                   </span>
                   <span className="tiny-dot" />
                   <span>{domain ? theme.label : "Keep going"}</span>
@@ -428,7 +437,8 @@ export default function App() {
               <span className="hero-side-text">LEARN · CONNECT · GROW</span>
             </section>
           )}
-          <div className={`workspace-grid ${domain?.id === "behavior" ? "behavior-workspace" : ""} ${domain?.id === "agents" ? "agents-workspace" : ""}`} id="learning-content">
+          <div className={`workspace-grid ${domain?.id === "behavior" ? "behavior-workspace" : ""} ${domain?.id === "agents" ? "agents-workspace" : ""} ${isReview ? "review-workspace" : ""}`} id="learning-content">
+            {isReview ? <EnglishReview /> : <>
             <section
               className="map-area"
               aria-label={domain ? "Knowledge map" : "Learning domains"}
@@ -707,6 +717,7 @@ export default function App() {
                 </div>
               </aside>
             )}
+            </>}
           </div>
           <footer>
             <span>

@@ -897,4 +897,11 @@ export const knowledge: KnowledgeNode[] = [
   ...overviewKnowledge.map(expand),
   aiAgents,
   behaviorQuestions,
+  {
+    id: "english-review",
+    title: "Daily English Review",
+    subtitle: "Practice familiar expressions",
+    icon: "languages",
+    description: "Review English expressions I previously asked AI about.",
+  },
 ];

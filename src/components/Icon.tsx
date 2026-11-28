@@ -13,6 +13,7 @@ import {
   BookOpen,
   MonitorSmartphone,
   Palette,
+  Languages,
 } from "lucide-react";
 const icons = {
   brain: Brain,
@@ -29,6 +30,7 @@ const icons = {
   book: BookOpen,
   frontend: MonitorSmartphone,
   palette: Palette,
+  languages: Languages,
 };
 export function Icon({
   name = "book",

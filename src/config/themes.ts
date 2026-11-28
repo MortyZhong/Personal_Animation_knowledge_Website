@@ -10,6 +10,12 @@ export interface ThemeConfig {
 }
 const asset = (path: string) => `${import.meta.env.BASE_URL}assets/${path}`;
 export const themes: Record<string, ThemeConfig> = {
+  "english-review": {
+    name: "Daily English",
+    accent: "#477e77",
+    wash: "#eaf5f1",
+    label: "Ten expressions, one fresh start.",
+  },
   agents: {
     name: "AI Agents",
     accent: "#277c8b",

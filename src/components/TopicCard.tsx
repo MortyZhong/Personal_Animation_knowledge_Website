@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { motion } from "framer-motion";
-import { ArrowUpRight, GitBranch } from "lucide-react";
+import { ArrowUpRight, GitBranch, Languages } from "lucide-react";
 import type { KnowledgeNode } from "../types/knowledge";
 import { themes } from "../config/themes";
 import { flatten } from "../utils/knowledge";
@@ -17,6 +17,7 @@ export function TopicCard({
   onSelect: (id: string) => void;
 }) {
   const theme = themes[node.id];
+  const isReview = node.id === "english-review";
   const topics = flatten(node.children ?? []);
   const count = topics.filter((topic) => learned.includes(topic.id)).length;
   return (
@@ -38,7 +39,7 @@ export function TopicCard({
     >
       <div className="topic-card-tilt">
         <div className={`card-visual visual-${node.id}`}>
-          <span className="card-number">0{index + 1} / EXPLORE</span>
+          <span className="card-number">{String(index + 1).padStart(2, "0")} / EXPLORE</span>
           {theme.background && (
             <img
               className="card-scene"
@@ -51,6 +52,11 @@ export function TopicCard({
           <span className="card-domain-icon">
             <Icon name={node.icon} size={15} />
           </span>
+          {isReview && (
+            <span className="review-visual-icon" aria-hidden="true">
+              <Languages size={56} strokeWidth={1.2} />
+            </span>
+          )}
           {theme.characterName && (
             <span className="character-name">{theme.characterName}</span>
           )}
@@ -67,20 +73,21 @@ export function TopicCard({
           <p>{node.subtitle}</p>
           <div className="card-meta">
             <span>
-              <GitBranch size={13} /> {topics.length} topics
+              {isReview ? <Languages size={13} /> : <GitBranch size={13} />}
+              {isReview ? "10 random expressions" : `${topics.length} topics`}
             </span>
             <span>
-              {count ? `${count} learned` : "Ready to explore"}
+              {isReview ? "Ready to practice" : count ? `${count} learned` : "Ready to explore"}
               <i className={count ? "started" : ""} />
             </span>
           </div>
-          <div className="progress-track">
+          {!isReview && <div className="progress-track">
             <span
               style={{
                 width: `${topics.length ? (count / topics.length) * 100 : 0}%`,
               }}
             />
-          </div>
+          </div>}
         </div>
       </div>
     </motion.button>

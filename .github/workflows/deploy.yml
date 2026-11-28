@@ -37,6 +37,8 @@ jobs:
         run: npm ci
 
       - name: Build website
+        env:
+          VITE_REVIEW_API_URL: ${{ vars.REVIEW_API_BASE_URL }}
         run: npm run build
 
       - name: Configure Pages
