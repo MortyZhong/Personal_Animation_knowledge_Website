@@ -1,0 +1,4 @@
+playwright>=1.55,<2
+psycopg[binary]>=3.2,<4
+fastembed>=0.9,<1
+mcp>=2,<3

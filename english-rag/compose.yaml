@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: english_rag
+      POSTGRES_USER: english_rag
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - english_rag_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U english_rag -d english_rag"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  review-api:
+    profiles: [review]
+    build:
+      context: .
+      dockerfile: Dockerfile.review-api
+    restart: unless-stopped
+    dns:
+      - ${REVIEW_DNS_PRIMARY:-8.8.8.8}
+      - ${REVIEW_DNS_SECONDARY:-1.1.1.1}
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      REVIEW_HOST: 0.0.0.0
+      REVIEW_PORT: 8000
+      REVIEW_ALLOWED_ORIGINS: ${REVIEW_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,https://mortyzhong.github.io}
+      REVIEW_ACCESS_TOKEN: ${REVIEW_ACCESS_TOKEN:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./.runtime/model-cache:/app/.runtime/model-cache
+      - ./.runtime/hf-cache:/app/.runtime/hf-cache
+    depends_on:
+      postgres:
+        condition: service_healthy
+    secrets:
+      - db_password
+
+secrets:
+  db_password:
+    file: ./db_password.txt
+
+volumes:
+  english_rag_pgdata:

@@ -1,0 +1,80 @@
+# English Learning Database
+
+This directory contains the Docker Compose configuration, public share importer, knowledge deduplication code, and PostgreSQL schema. Database data lives in the Docker named volume `english-rag_english_rag_pgdata`, outside Git. The `messages` table stores imported messages, while the `rag_documents` view exposes searchable, merged question-and-answer entries.
+
+## Run the database
+
+Start Docker Desktop on Windows and enable WSL integration for this distribution. Then run these commands from the project root:
+
+```bash
+docker compose -f english-rag/compose.yaml up -d
+docker compose -f english-rag/compose.yaml ps
+```
+
+PostgreSQL is available at `127.0.0.1:55432`. To stop or restart the container:
+
+```bash
+docker compose -f english-rag/compose.yaml stop
+docker compose -f english-rag/compose.yaml start
+```
+
+## Import and search
+
+The Git-ignored `.env` stores the default share URL and database host. `db_password.txt` stores the database password. The importer reads a public share in `linear_conversation` order and uses each message UUID to identify records already present anywhere in the database. It must read the full share to find the difference, but inserts only unseen messages. Existing messages retain the content and share URL from their first import. The database itself tracks progress, so no message count needs to be maintained in this file or the skill. The importer runs `schema.sql` only when a required table or view is missing. Restarting Docker does not require schema initialization because the named volume retains the database. Apply future structural schema changes through an explicit migration. The knowledge layer is rebuilt only when messages are inserted or legacy duplicates are removed. Repeating a share import should report zero newly imported messages.
+
+```bash
+english-rag/.venv/bin/python english-rag/ingest_share.py
+english-rag/.venv/bin/python english-rag/ingest_share.py https://chatgpt.com/share/SHARE_ID
+docker compose -f english-rag/compose.yaml exec postgres psql -U english_rag -d english_rag
+```
+
+In `psql`, `SELECT count(*) FROM messages;` shows the number of distinct imported messages. `SELECT question, source_count FROM rag_documents ORDER BY source_count DESC LIMIT 10;` shows merged entries. On the first run of the updated importer, it keeps the earliest imported copy of each message, removes overlapping copies created by the old importer, and creates a database-wide unique index on message ID. The output distinguishes the number of messages in the share from the number newly imported.
+
+`knowledge_sources` retains each imported question, answer, source conversation, and message position. Its `match_kind` records whether the question is canonical, an exact duplicate, or a semantic duplicate. Semantic matching uses a local multilingual embedding model and checks text overlap, negation, numbers, and English terms. Its strict threshold can still miss or incorrectly merge some questions. Knowledge merging does not remove the first imported copy of an original question or answer.
+
+To rebuild the knowledge layer or search locally without saving output files:
+
+```bash
+english-rag/.venv/bin/python english-rag/knowledge.py
+english-rag/.venv/bin/python english-rag/search_knowledge.py 'badminton racket stringing' --limit 3
+```
+
+The vectors and question-and-answer entries in `rag_documents` support both the MCP server and the website assistant. GitHub Pages cannot connect directly to a local Docker container; the browser calls the separate learning API.
+
+## MCP database tools
+
+Start the review API container with the command below, then configure a trusted local MCP client to launch the stdio server through Docker. Use the absolute path to this repository's `compose.yaml` in the client's command arguments.
+
+```bash
+docker compose -f english-rag/compose.yaml --profile review up -d --build review-api
+docker compose -f /absolute/path/to/english-rag/compose.yaml --profile review exec -T review-api python /app/mcp_server.py
+```
+
+The second command waits for an MCP client to communicate over standard input and output; running it alone in a terminal does not display a web page. In an MCP client, set the executable to `docker` and pass the remaining words as separate arguments. The client must be able to run Docker locally. The server exposes four read-only tools: `search_learning_history`, `get_learning_item`, `random_review_cards`, and `learning_database_stats`. Search results include similarity scores and source share links; the item tool returns the original source questions and answers. The MCP server opens no network port and does not require the OpenAI API key. Connect it only to clients you trust with your saved learning history.
+
+## Daily English review API
+
+The review page uses a separate `review_cards` table containing Chinese source questions and English expressions extracted from source-backed translation Q&A. Each displayed side is limited to 100 counted words; Han characters count individually because Chinese text has no spaces. Longer questions or extracted English expressions are skipped, and previously stored cards that no longer qualify are removed when the seed script runs. The API does not return raw conversation JSON or the full explanatory answer. `seed_review_cards.py` selects translation candidates with source-text checks and multilingual similarity, then applies 73 manually verified overrides. It applies `review_cards.sql` only if the table is missing. Use `--dry-run` to preview the count without writing. Review the resulting pool before exposing the API publicly because source questions may contain personal details.
+
+```bash
+english-rag/.venv/bin/python english-rag/seed_review_cards.py --dry-run
+english-rag/.venv/bin/python english-rag/seed_review_cards.py
+docker compose -f english-rag/compose.yaml --profile review up -d --build review-api
+curl http://127.0.0.1:8000/api/health
+```
+
+The API queries PostgreSQL with `ORDER BY random() LIMIT 10` on each refresh. It sends only ten card IDs and their Chinese and English text, with `Cache-Control: no-store`. The static website contains no expression data or database credentials. For local website development, Vite proxies `/api` to `127.0.0.1:8000`.
+
+The share-link form beside the review heading calls `POST /api/import-share`. The API validates a public ChatGPT share URL, starts the existing Playwright importer in the background, and exposes progress through `GET /api/import-share/<job_id>`. Existing message UUIDs are skipped. New messages refresh both the merged knowledge records and the source-backed review-card pool. The form reports the share's total message count, the number newly imported, and the current review-card count.
+
+The assistant below the cards calls `POST /api/chat`. For each chat request, the API launches the local stdio MCP server, discovers its four read-only database tools, and passes their names, descriptions, and input schemas to the OpenAI Responses API as function tools. The model decides whether to call a tool based on the user's question. The API executes requested calls through MCP, returns their results to the model, and includes only cited source links in the chat response. A selected review card is optional context, not a translation instruction. The assistant answers general questions directly; it does not query the database on every turn. If MCP is unavailable, chat can still answer without database tools. The browser connects only to the API; it does not run an MCP client. Chat turns remain in the page's memory and are not saved in the static site or database. Until `OPENAI_API_KEY` is set on the backend, the chat composer explains that the model key is pending. The default model is `gpt-6-luna`; set `OPENAI_MODEL` to choose another supported model. Set the key in the server's environment or a Compose environment file, then restart the API container. Never put it in a Vite variable or commit it.
+
+The API container uses `8.8.8.8` and `1.1.1.1` as external DNS upstreams, avoiding the default Docker Desktop upstream path that intermittently failed on this machine. Docker's internal resolver still handles the `postgres` service name. If a network blocks either public resolver, set `REVIEW_DNS_PRIMARY` and `REVIEW_DNS_SECONDARY` to reachable DNS servers before starting Compose. The chat request also retries temporary DNS lookup failures.
+
+Share imports and chat require owner access. On the local Vite origin, the localhost-only API accepts them without a separate code. On a public API host, set a strong `REVIEW_ACCESS_TOKEN` on the backend. The page then shows an owner access-code field; the code is held only in page memory and is sent in the Authorization header. Without this token, the public API rejects imports and chat. The container includes Chromium and the local embedding model dependencies, and caches model files under the ignored `.runtime/` directory.
+
+The Compose service binds the API to localhost. To use the review page on GitHub Pages, run the API on a host that can reach PostgreSQL, put an HTTPS reverse proxy in front of it, and set the GitHub repository variable `REVIEW_API_BASE_URL` to the public API base, such as `https://api.example.com/api`. The Pages workflow passes this value to Vite at build time. Set `REVIEW_ALLOWED_ORIGINS` on the API host if the website origin differs from the default GitHub Pages origin. A local Docker database cannot serve the public page while the host is offline.
+
+When a new import adds card text with characters absent from the bundled font, regenerate the font before the next website build. Install the separate font tooling with `english-rag/.venv/bin/pip install -r english-rag/requirements-font.txt`, then run `english-rag/.venv/bin/python english-rag/build_review_font.py`. The generator reads all current cards and subsets Noto Sans SC into a local WOFF2 asset. The PostgreSQL expressions remain on the backend. Add an entry to `EXPRESSIONS` in `seed_review_cards.py` only when an automatic extraction needs a verified manual correction.
+
+On a new machine, create the environment with `python3 -m venv english-rag/.venv`, install packages with `english-rag/.venv/bin/pip install -r english-rag/requirements.txt`, and install Chromium with `english-rag/.venv/bin/python -m playwright install chromium`. The first knowledge build downloads an approximately 220 MB embedding model into the Git-ignored `.runtime/` directory. The local `.runtime/browser-libs/` directory contains shared libraries needed by Chromium and is also Git-ignored.
