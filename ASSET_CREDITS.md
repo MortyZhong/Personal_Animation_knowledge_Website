@@ -20,4 +20,4 @@ The prompts requested wide 2D television-anime illustrations with no logos, text
 
 `public/assets/video/site-background.mp4` is the user-provided video used as the muted, looping site background.
 
-The site uses local media with no runtime third-party image requests. Lucide icons are provided by the `lucide-react` package under its ISC licence. No font CDN, analytics, or runtime third-party service is required.
+The site uses local media with no runtime third-party image requests. Lucide icons are provided by the `lucide-react` package under its ISC licence. The review page uses a locally hosted subset of Noto Sans SC under the [SIL Open Font License](public/assets/fonts/OFL.txt). No font CDN or analytics service is required. The review cards are loaded at runtime from the separate review API.
