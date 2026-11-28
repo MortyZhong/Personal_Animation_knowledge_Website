@@ -14,3 +14,8 @@ public/assets/scenes/emilia-character.webp
 /knowledge/build_ai_agents_graph.py
 /knowledge/graphify-out/
 /knowledge/__pycache__/
+/.playwright-mcp/
+/english-rag/.runtime/
+/english-rag/.venv/
+/english-rag/db_password.txt
+/english-rag/__pycache__/
