@@ -5,7 +5,7 @@ description: Maintain the website chat assistant's MCP database tools, model too
 
 # Maintain the review bot
 
-Work from the project root and follow `AGENTS.md`. The React page calls `POST /api/chat` on the separate `english-rag/learning_api.py` service. The database MCP server is `english-rag/mcp_server.py`; it uses stdio, so the API launches a local subprocess. The browser does not connect to MCP or PostgreSQL.
+Work from the project root and follow `AGENTS.md`. The React page calls `POST /api/chat` on the separate `english-rag/app/api.py` service. The database MCP server is `english-rag/app/mcp_server.py`; it uses stdio, so the API launches a local subprocess (`python -m app.mcp_server`). The browser does not connect to MCP or PostgreSQL.
 
 ## Trace the actual tool path
 

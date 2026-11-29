@@ -14,31 +14,40 @@ even a devil may cry👿😭💥
 
 ```text
 .github/workflows/deploy.yml   # GitHub Pages CI/CD
-public/assets/                 # Images and videos
+public/
+  ai-agents/graph.html         # Generated interactive AI Agents knowledge graph
+  assets/                      # Images and background video
 src/
+  app/                         # App shell: App, Sidebar, Topbar, Hero, Footer
+  assets/fonts/                # Locally hosted Noto Sans SC subset and OFL license
   components/
-    TopicCard.tsx              # Domain cards on the overview page and their progress
-    KnowledgeNode.tsx          # Recursive nodes in the standard knowledge map
-    BehaviorBoard.tsx          # Three-row question board with horizontal dragging
-    EnglishReview.tsx          # Database-backed ten-card expression review
-    EnglishLearningTools.tsx   # Share import form and English learning assistant
-    DetailPanel.tsx            # Right-side Field Notes and question answers
     Icon.tsx                   # Shared icon names mapped to Lucide icons
-  config/                      # Themes and backgrounds
+  config/                      # Themes and scene backgrounds
   data/
-    knowledge.ts               # Domain tree and the combined knowledge export
-    detailBranches.ts          # Additional branches for existing topics
-    behaviorQuestions.ts       # Behavior Questions and their answer segments
+    index.ts                   # Assembled knowledge tree and precomputed lookup maps
+    domains/                   # Per-domain knowledge modules (AWS, HPC, ML, etc.)
+  features/
+    knowledge-map/             # TopicCard, KnowledgeNode, DetailPanel, JourneyPanel, ProgressView
+    behavior/                  # BehaviorBoard horizontal question wall
+    ai-agents/                 # AgentGraph iframe host and chapter controls
+    english-review/            # EnglishReview cards, share import, AI assistant, and API helpers
+  hooks/                       # Shared React hooks (learning progress persistence)
+  styles/                      # Modular stylesheets imported in cascade order via index.css
   types/                       # TypeScript types
-  utils/                       # Helper functions
-  App.tsx                      # App state, navigation, search, progress, and page layout
-  index.css                    # Site styles, layouts, typography, and responsive rules
+  utils/                       # Tree helper functions
+english-rag/                   # Separate PostgreSQL RAG, review API, and MCP backend
+  app/                         # Python package: config, db, api, mcp_server, and rag/*
+  data/                        # Curated review expression overrides
+  migrations/                  # PostgreSQL schema and review-card SQL files
+  scripts/                     # Maintenance scripts (font subset builder)
 index.html                     # HTML entry point
-vite.config.ts                 # Vite configuration
+vite.config.ts                 # Vite configuration and local /api proxy
 package.json                   # Dependencies and scripts
 ```
 
-`App.tsx` selects which components to show and passes them the current data and click handlers. The files in `src/data/` provide the knowledge content; components render it, while `index.css` controls how it looks across screen sizes.
+`src/app/App.tsx` coordinates navigation, search, and layout while delegating domain views to `src/features/`. The files in `src/data/domains/` provide the knowledge content, and `src/styles/` organizes styling across screen sizes.
+
+Heavy domain views with exclusive dependencies are code-split with `React.lazy` and warmed on hover or focus through `domainPreloaders` in `src/app/App.tsx` (wired to the sidebar, overview cards, and top search results). Currently `EnglishReview` (which bundles `react-markdown` and `remark-gfm`) uses this lazy-loading and preloading path so the initial bundle stays smaller without adding a noticeable wait when opening the review page. Future heavy domains can opt in by adding a lazy import and preloader entry in `src/app/App.tsx`.
 
 Daily English Review appears in Learning Domains. Its interface is in English, and its cards start with a Chinese expression and flip to the English translation. The page loads ten random, source-backed translation cards from a separate PostgreSQL-backed API only when its refresh button is clicked. Beside its heading, the owner can paste a public ChatGPT share link to update the searchable learning history and review-card pool. The assistant below the cards retrieves relevant saved examples from PostgreSQL as references for its answers when the backend has an OpenAI API key. A separate local MCP server exposes read-only tools for that database. The static website contains no expressions, database credentials, or model API key. See [the English database guide](english-rag/README.md#daily-english-review-api) for setup and access requirements.
 

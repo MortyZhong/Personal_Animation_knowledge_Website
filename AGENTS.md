@@ -8,15 +8,16 @@ This repository is a personal learning map built with React, TypeScript, and Vit
 
 ## 2. Where things live
 
-- `src/App.tsx` handles navigation, the top search, learning progress, and page layout.
-- `src/data/` defines the knowledge domains, their nodes, and question content. `src/data/knowledge.ts` assembles the exported knowledge tree.
-- `src/components/` renders the knowledge map, detail panels, and AI Agents graph. `src/components/AgentGraph.tsx` embeds the graph and connects chapter buttons to it.
-- `src/config/` contains themes and other presentation settings; `src/index.css` contains the main layout and responsive styles.
+- `src/app/` contains the application shell (`App.tsx`, `Sidebar.tsx`, `Topbar.tsx`, `Hero.tsx`, `Footer.tsx`) handling navigation, top search, and page layout. `src/hooks/useLearningProgress.ts` manages browser-stored learning progress.
+- `src/data/domains/` defines each knowledge domain, its nodes, and question content. `src/data/index.ts` assembles the exported knowledge tree and lookup maps.
+- `src/features/` organizes domain UIs: `knowledge-map/`, `behavior/`, `ai-agents/` (`AgentGraph.tsx` embeds the graph and connects chapter buttons to it), and `english-review/`. `src/components/Icon.tsx` holds shared icon mapping.
+- `src/config/` contains themes and other presentation settings; `src/styles/` contains modular layout, theme, feature, and responsive styles imported via `src/styles/index.css`.
 - `public/` contains static files copied into the production build. The AI Agents graph is `public/ai-agents/graph.html`.
+- `english-rag/` contains the separate backend package (`app/`, `data/`, `migrations/`, `scripts/`).
 
 ## 3. AI Agents knowledge graph
 
-- AI Agents is a separate learning domain in `src/data/knowledge.ts`, with six chapters. Its interactive graph is a generated static HTML file embedded through an iframe. GitHub Pages serves that file; Graphify does not run on the deployed website.
+- AI Agents is a separate learning domain in `src/data/domains/agents.ts`, with six chapters. Its interactive graph is a generated static HTML file embedded through an iframe. GitHub Pages serves that file; Graphify does not run on the deployed website.
 - The local review document, graph generator, and Graphify output under `knowledge/` are ignored by Git. They may be absent from a fresh clone. Do not commit them or assume they are part of the deployed site. Commit the generated HTML when an approved graph change needs to be published.
 - Preserve the learner's original questions in the graph details, while keeping node labels and explanations short. Split crowded ideas into meaningful linked concepts. Keep cross-chapter relationships navigable and preserve the graph's Back and Forward history.
 - Do not display conversation round numbers as graph labels. The direct API versus MCP comparison should explain saved integration work and how a focused tool interface can help a model with limited context.
@@ -25,12 +26,12 @@ This repository is a personal learning map built with React, TypeScript, and Vit
 
 - Daily English Review is part of the static site, but its cards, share imports, and chat are served by the separate `english-rag/` API and PostgreSQL database. The browser never stores the expression pool or database credentials. GitHub Pages alone cannot serve the local API.
 - The MCP database server uses stdio. A client launches it and exchanges messages over the process's standard input and output; it does not listen on a port. Check the API's actual model request before claiming that the model can discover or choose MCP tools. Backend calls to MCP and model-selected tool calls are different behaviors.
-- Imports identify previously stored messages by message UUID. Preserve the Docker database volume. Run `schema.sql` only when required objects are absent, and use explicit migrations for later schema changes. Do not write a fixed message or card count into instructions.
+- Imports identify previously stored messages by message UUID. Preserve the Docker database volume. Run `migrations/001_initial_schema.sql` only when required objects are absent, and use explicit migrations for later schema changes. Do not write a fixed message or card count into instructions.
 - Review cards must be backed by stored translation Q&A, remain in PostgreSQL, and have no more than 100 counted words on either displayed side. Count each Han character individually. Keep passwords, API keys, conversation exports, and model caches out of Git and command output.
 
 ## 5. Interaction conventions
 
-- The top search in `src/App.tsx` performs a case-insensitive substring match against knowledge-node titles and descriptions. It is separate from the graph's own node search and does not search every question inside the graph.
+- The top search in `src/app/App.tsx` and `src/app/Topbar.tsx` performs a case-insensitive substring match against knowledge-node titles and descriptions. It is separate from the graph's own node search and does not search every question inside the graph.
 - The graph supports overview, chapter, and question views. Chapter buttons communicate with the iframe through same-origin `postMessage`; keep that navigation and its history working when changing the graph.
 - Keep search suggestions above the homepage video and check responsive layouts when changing stacking or positioning. Learning progress is stored in the visitor's browser.
 
