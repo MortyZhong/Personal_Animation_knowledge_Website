@@ -7,9 +7,10 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import type { KnowledgeNode } from "../types/knowledge";
-import type { ThemeConfig } from "../config/themes";
-import { Icon } from "./Icon";
+import type { KnowledgeNode } from "../../types/knowledge";
+import type { ThemeConfig } from "../../config/themes";
+import { Icon } from "../../components/Icon";
+
 interface Props {
   node: KnowledgeNode;
   theme: ThemeConfig;
@@ -17,6 +18,7 @@ interface Props {
   onToggle: () => void;
   onClose: () => void;
 }
+
 export function DetailPanel({
   node,
   theme,
@@ -24,7 +26,8 @@ export function DetailPanel({
   onToggle,
   onClose,
 }: Props) {
-  const behaviorQuestion = node.id.startsWith("behavior-") && Boolean(node.children);
+  const behaviorQuestion =
+    node.id.startsWith("behavior-") && Boolean(node.children);
   return (
     <motion.aside
       className={`detail-panel ${behaviorQuestion ? "behavior-detail" : ""}`}
@@ -62,7 +65,11 @@ export function DetailPanel({
       </div>
       <div className="detail-content">
         <span className="eyebrow accent">
-          {behaviorQuestion ? "ANSWER" : node.children ? "EXPLORE THE FOUNDATIONS" : "ONE MORE CONNECTION"}
+          {behaviorQuestion
+            ? "ANSWER"
+            : node.children
+              ? "EXPLORE THE FOUNDATIONS"
+              : "ONE MORE CONNECTION"}
         </span>
         <h2>{node.title}</h2>
         {behaviorQuestion ? (

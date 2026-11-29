@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ArrowUpRight, GitBranch, Layers3 } from "lucide-react";
-import type { KnowledgeNode } from "../types/knowledge";
+import type { KnowledgeNode } from "../../types/knowledge";
 
 const graphUrl = `${import.meta.env.BASE_URL}ai-agents/graph.html`;
 const sourceUrl =
@@ -50,7 +50,10 @@ export function AgentGraph({
         </div>
       </div>
 
-      <div className="agent-comparison" aria-label="Direct API and MCP comparison">
+      <div
+        className="agent-comparison"
+        aria-label="Direct API and MCP comparison"
+      >
         <article>
           <span className="agent-comparison-label">DIRECT API PATH</span>
           <h4>Docs → adapter → agent</h4>

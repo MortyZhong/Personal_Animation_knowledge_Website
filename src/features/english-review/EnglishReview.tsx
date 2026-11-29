@@ -1,26 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Languages, RefreshCw, Sparkles } from "lucide-react";
-import { ReviewChat, ReviewShareImport, useLearningCapabilities } from "./EnglishLearningTools";
-
-interface ReviewCard {
-  id: string;
-  chinese: string;
-  english: string;
-}
-
-const apiBase = (import.meta.env.VITE_REVIEW_API_URL?.trim() || "/api").replace(/\/+$/, "");
-
-function isReviewCard(value: unknown): value is ReviewCard {
-  if (!value || typeof value !== "object") return false;
-  const card = value as Record<string, unknown>;
-  return (
-    typeof card.id === "string" &&
-    typeof card.chinese === "string" &&
-    typeof card.english === "string" &&
-    card.chinese.trim().length > 0 &&
-    card.english.trim().length > 0
-  );
-}
+import { apiBase, isReviewCard } from "./api";
+import { ReviewChat } from "./ReviewChat";
+import { ReviewShareImport } from "./ReviewShareImport";
+import type { ReviewCard } from "./types";
+import { useLearningCapabilities } from "./useLearningCapabilities";
 
 export function EnglishReview() {
   const [cards, setCards] = useState<ReviewCard[]>([]);
@@ -30,7 +14,8 @@ export function EnglishReview() {
   const [cardWidths, setCardWidths] = useState<Record<string, number>>({});
   const [selectedCard, setSelectedCard] = useState<ReviewCard | null>(null);
   const [accessCode, setAccessCode] = useState("");
-  const { capabilities, connectionError } = useLearningCapabilities();
+  const { capabilities, connectionError, refreshCapabilities } =
+    useLearningCapabilities();
   const activeRequest = useRef<AbortController | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -40,23 +25,31 @@ export function EnglishReview() {
     const face = grid?.querySelector<HTMLElement>(".review-card-face");
     if (!grid || !face || !cards.length) return;
     const updateWidths = () => {
-      const columnWidth = Number.parseFloat(getComputedStyle(grid).gridTemplateColumns);
+      const columnWidth = Number.parseFloat(
+        getComputedStyle(grid).gridTemplateColumns,
+      );
       const faceStyle = getComputedStyle(face);
       const context = document.createElement("canvas").getContext("2d");
       if (!context || !Number.isFinite(columnWidth)) return;
       context.font = faceStyle.font;
-      const extraWidth = Number.parseFloat(faceStyle.paddingLeft) +
+      const extraWidth =
+        Number.parseFloat(faceStyle.paddingLeft) +
         Number.parseFloat(faceStyle.paddingRight) +
         Number.parseFloat(faceStyle.borderLeftWidth) +
         Number.parseFloat(faceStyle.borderRightWidth);
-      const measured = Object.fromEntries(cards.map((card) => {
-        const longest = Math.max(
-          ...[card.chinese, card.english].flatMap((text) =>
-            text.split("\n").map((line) => context.measureText(line).width),
-          ),
-        );
-        return [card.id, Math.min(columnWidth, Math.max(112, Math.ceil(longest + extraWidth)))];
-      }));
+      const measured = Object.fromEntries(
+        cards.map((card) => {
+          const longest = Math.max(
+            ...[card.chinese, card.english].flatMap((text) =>
+              text.split("\n").map((line) => context.measureText(line).width),
+            ),
+          );
+          return [
+            card.id,
+            Math.min(columnWidth, Math.max(112, Math.ceil(longest + extraWidth))),
+          ];
+        }),
+      );
       setCardWidths(measured);
     };
     updateWidths();
@@ -93,6 +86,9 @@ export function EnglishReview() {
       setCards(nextCards);
       setFlipped(new Set());
       setSelectedCard(null);
+      if (connectionError || !capabilities) {
+        void refreshCapabilities();
+      }
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
       setError("Expressions are unavailable right now. Please try again later.");
@@ -116,7 +112,10 @@ export function EnglishReview() {
 
   return (
     <>
-      <section className="review-main" aria-label="Daily English expression review">
+      <section
+        className="review-main"
+        aria-label="Daily English expression review"
+      >
         <div className="section-heading review-section-heading">
           <div>
             <span className="eyebrow">A LITTLE PRACTICE, EVERY DAY</span>
@@ -141,15 +140,25 @@ export function EnglishReview() {
                   type="button"
                   key={card.id}
                   onClick={() => flipCard(card.id)}
-                  style={{ width: cardWidths[card.id] ? `${cardWidths[card.id]}px` : undefined }}
+                  style={{
+                    width: cardWidths[card.id]
+                      ? `${cardWidths[card.id]}px`
+                      : undefined,
+                  }}
                   aria-label={`Card ${index + 1}, ${showingEnglish ? "English" : "Chinese"}: ${showingEnglish ? card.english : card.chinese}`}
                   aria-pressed={showingEnglish}
                 >
                   <span className="review-card-inner">
-                    <span className="review-card-face review-card-front" aria-hidden={showingEnglish}>
+                    <span
+                      className="review-card-face review-card-front"
+                      aria-hidden={showingEnglish}
+                    >
                       {card.chinese}
                     </span>
-                    <span className="review-card-face review-card-back" aria-hidden={!showingEnglish}>
+                    <span
+                      className="review-card-face review-card-back"
+                      aria-hidden={!showingEnglish}
+                    >
                       {card.english}
                     </span>
                   </span>
@@ -172,14 +181,31 @@ export function EnglishReview() {
           <span className="review-controls-icon">
             <Languages size={27} strokeWidth={1.5} />
           </span>
-          <h2>Think in Chinese.<br />Reveal the English.</h2>
-          <p>Get 10 random expressions each time. Flip a card to see the English, then flip it back.</p>
-          <button className="review-refresh" type="button" onClick={refreshCards} disabled={loading}>
+          <h2>
+            Think in Chinese.
+            <br />
+            Reveal the English.
+          </h2>
+          <p>
+            Get 10 random expressions each time. Flip a card to see the English,
+            then flip it back.
+          </p>
+          <button
+            className="review-refresh"
+            type="button"
+            onClick={refreshCards}
+            disabled={loading}
+          >
             <RefreshCw size={17} className={loading ? "is-spinning" : ""} />
             Refresh 10 random expressions
           </button>
           <p className="review-feedback" role="status" aria-live="polite">
-            {error || (loading ? "Finding 10 expressions…" : cards.length ? "10 expressions ready" : "")}
+            {error ||
+              (loading
+                ? "Finding 10 expressions…"
+                : cards.length
+                  ? "10 expressions ready"
+                  : "")}
           </p>
         </div>
       </aside>

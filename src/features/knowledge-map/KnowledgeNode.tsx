@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronRight, Check } from "lucide-react";
-import type { KnowledgeNode as Node } from "../types/knowledge";
-import { Icon } from "./Icon";
+import type { KnowledgeNode as Node } from "../../types/knowledge";
+import { Icon } from "../../components/Icon";
+
 interface Props {
   node: Node;
   selected: string;
@@ -9,6 +10,7 @@ interface Props {
   learned: string[];
   onSelect: (id: string) => void;
 }
+
 export function KnowledgeNode({
   node,
   selected,

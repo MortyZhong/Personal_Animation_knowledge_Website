@@ -1,4 +1,4 @@
-import type { KnowledgeNode } from "../types/knowledge";
+import type { KnowledgeNode } from "../../types/knowledge";
 
 function question(id: string, title: string, answers: string[]): KnowledgeNode {
   return {
@@ -13,7 +13,7 @@ function question(id: string, title: string, answers: string[]): KnowledgeNode {
   };
 }
 
-export const behaviorQuestions: KnowledgeNode = {
+export const behaviorDomain: KnowledgeNode = {
   id: "behavior",
   title: "Behavior Questions",
   subtitle: "Interview answers and conversation prompts",

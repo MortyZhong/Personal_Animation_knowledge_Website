@@ -1,5 +1,5 @@
 import { useRef, type PointerEvent } from "react";
-import type { KnowledgeNode } from "../types/knowledge";
+import type { KnowledgeNode } from "../../types/knowledge";
 
 interface Props {
   questions: KnowledgeNode[];
@@ -9,13 +9,19 @@ interface Props {
 
 export function BehaviorBoard({ questions, selected, onSelect }: Props) {
   const board = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; scrollLeft: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; scrollLeft: number; moved: boolean } | null>(
+    null,
+  );
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === "touch" || event.target !== board.current) return;
     const element = board.current;
     if (!element) return;
-    drag.current = { x: event.clientX, scrollLeft: element.scrollLeft, moved: false };
+    drag.current = {
+      x: event.clientX,
+      scrollLeft: element.scrollLeft,
+      moved: false,
+    };
     element.setPointerCapture(event.pointerId);
   }
 
@@ -52,12 +58,16 @@ export function BehaviorBoard({ questions, selected, onSelect }: Props) {
             onClick={() => onSelect(question.id)}
             aria-pressed={selected === question.id}
           >
-            <span className="behavior-number">{String(index + 1).padStart(2, "0")}</span>
+            <span className="behavior-number">
+              {String(index + 1).padStart(2, "0")}
+            </span>
             <span className="behavior-question-text">{question.title}</span>
           </button>
         ))}
       </div>
-      <div className="behavior-board-hint">Drag empty space to move across questions · scroll or swipe to explore</div>
+      <div className="behavior-board-hint">
+        Drag empty space to move across questions · scroll or swipe to explore
+      </div>
     </div>
   );
 }

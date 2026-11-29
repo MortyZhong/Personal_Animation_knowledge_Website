@@ -1,0 +1,172 @@
+/* Keep the pastel surfaces while giving small text a readable contrast. */
+.brand small,
+.sidebar-label,
+.nav-count,
+.profile small,
+.muted,
+.search-wrap kbd,
+.growth-card > span,
+.hero p,
+.hero-bottom,
+.eyebrow,
+.view-indicator,
+.card-content p,
+.card-meta,
+.bottom-note,
+.panel-heading,
+.journey-intro p,
+.journey-stats span,
+.start-card p,
+.recent-section > p,
+.quote,
+.quote small,
+footer,
+.breadcrumb,
+.tree-node small,
+.canvas-label,
+.canvas-footer,
+.map-hint,
+.description,
+.key-points li,
+.questions details p,
+.art-credit,
+.search-caption,
+.search-results small,
+.search-results > p,
+.progress-summary p,
+.empty-progress p,
+.learned-list small {
+  color: #716779;
+}
+.nav-item {
+  color: #696574;
+}
+.avatar {
+  color: #78618e;
+}
+.hero-kicker,
+  .section-heading h2 > span,
+  .text-button,
+  .start-card > .eyebrow,
+  .start-card button,
+  .recent-section > button,
+  .example pre {
+  color: #77558d;
+}
+.learn-button.is-learned {
+  color: #426c50;
+}
+.primary-button {
+  background: #78608f;
+}
+.hero-side-text {
+  color: #776180;
+}
+.search-wrap input::placeholder {
+  color: #756c80;
+}
+.card-number {
+  color: var(--card-accent);
+  opacity: 1;
+}
+.note-callout {
+  color: var(--accent);
+}
+.eyebrow,
+.hero-kicker,
+.sidebar-label,
+.panel-heading > span {
+  font-size: calc(9px + var(--main-font-increase, 0px));
+}
+.hero p,
+.description {
+  font-size: calc(12px + var(--main-font-increase, 0px));
+}
+.hero-bottom,
+.view-indicator,
+.card-content p,
+.card-meta,
+.bottom-note,
+.journey-intro p,
+.journey-stats span,
+.start-card p,
+.start-card button,
+.recent-section > p,
+.quote small,
+footer,
+.breadcrumb,
+.tree-node small,
+.canvas-label,
+.canvas-footer,
+.map-hint,
+.art-credit,
+.search-caption,
+.search-results small,
+.progress-summary p,
+.empty-progress p {
+  font-size: calc(10px + var(--main-font-increase, 0px));
+}
+.card-title h3 {
+  font-size: calc(14px + var(--main-font-increase, 0px));
+}
+.card-meta {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.tree-node > span:nth-child(2) {
+  font-size: calc(12px + var(--main-font-increase, 0px));
+}
+.key-points li,
+.questions summary,
+.questions details p,
+.learn-button {
+  font-size: calc(12px + var(--main-font-increase, 0px));
+}
+.detail-content h3,
+.start-card h3,
+.recent-section h3 {
+  font-size: calc(12px + var(--main-font-increase, 0px));
+}
+.knowledge-tree .tree-node {
+  width: 230px;
+  min-height: 72px;
+  padding: 14px 13px;
+}
+.knowledge-tree .tree-node > span:nth-child(2) {
+  min-width: 0;
+}
+.knowledge-tree .tree-node small {
+  white-space: nowrap;
+}
+.tree-node .node-icon {
+  padding: 4px;
+}
+@media (max-width: 590px) {
+  .card-title h3 {
+    font-size: calc(12px + var(--main-font-increase, 0px));
+  }
+  .hero p {
+    font-size: calc(11px + var(--main-font-increase, 0px));
+  }
+  .hero-bottom {
+    font-size: calc(9px + var(--main-font-increase, 0px));
+  }
+  .hero-kicker {
+    font-size: calc(8px + var(--main-font-increase, 0px));
+  }
+  .knowledge-tree .tree-node {
+    width: 220px;
+  }
+  .hero-copy {
+    width: 80%;
+  }
+  .hero-bottom > span:last-child {
+    max-width: 190px;
+  }
+  .hero-side-text {
+    display: none;
+  }
+  .sidebar {
+    overflow-y: auto;
+  }
+}

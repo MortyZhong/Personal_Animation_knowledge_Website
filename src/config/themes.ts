@@ -98,3 +98,9 @@ export const themes: Record<string, ThemeConfig> = {
     source: "https://mushokutensei.jp/character/",
   },
 };
+
+export const defaultTheme: ThemeConfig = themes.ml;
+
+export function getTheme(id?: string): ThemeConfig {
+  return (id && themes[id]) || defaultTheme;
+}
