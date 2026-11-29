@@ -16,7 +16,6 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -25,37 +24,38 @@ import psycopg
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from ingest_share import (
-    DB_NAME, database_connection, fetch_share, normalize, share_id_from_url,
-    write_postgres,
-)
+from app.config import BASE_DIR
+from app.db import connect
+from app.rag.ingest import fetch_share, normalize, share_id_from_url, write_postgres
 
 CARD_COUNT = 10
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna").strip()
 ACCESS_TOKEN = os.environ.get("REVIEW_ACCESS_TOKEN", "").strip()
 ALLOWED_ORIGINS = {
-    value.strip() for value in os.environ.get(
+    value.strip()
+    for value in os.environ.get(
         "REVIEW_ALLOWED_ORIGINS",
         "http://localhost:5173,http://127.0.0.1:5173,https://mortyzhong.github.io",
-    ).split(",") if value.strip()
+    ).split(",")
+    if value.strip()
 }
 LOCAL_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 
 
-def connect() -> psycopg.Connection:
-    return psycopg.connect(dbname=DB_NAME, connect_timeout=5, **database_connection())
-
-
 def random_cards() -> list[dict]:
     with connect() as db:
         rows = db.execute(
             "SELECT source_user_message_id, chinese, english FROM review_cards "
-            "ORDER BY random() LIMIT %s", (CARD_COUNT,)
+            "ORDER BY random() LIMIT %s",
+            (CARD_COUNT,),
         ).fetchall()
-    return [{"id": str(row[0]), "chinese": row[1], "english": row[2]} for row in rows]
+    return [
+        {"id": str(row[0]), "chinese": row[1], "english": row[2]}
+        for row in rows
+    ]
 
 
 def import_share(job_id: str, url: str) -> None:
@@ -73,7 +73,10 @@ def import_share(job_id: str, url: str) -> None:
         }
     except Exception:
         logging.exception("Share import failed")
-        result = {"state": "failed", "error": "Could not import this share link. Check the server logs."}
+        result = {
+            "state": "failed",
+            "error": "Could not import this share link. Check the server logs.",
+        }
     with JOBS_LOCK:
         JOBS[job_id] = result
 
@@ -92,7 +95,11 @@ def selected_card(card_id: str | None) -> dict | None:
             "WHERE r.source_user_message_id = %s",
             (identifier,),
         ).fetchone()
-    return {"chinese": row[0], "english": row[1], "source_url": row[2]} if row else None
+    return (
+        {"chinese": row[0], "english": row[1], "source_url": row[2]}
+        if row
+        else None
+    )
 
 
 def mcp_server_parameters() -> StdioServerParameters:
@@ -103,8 +110,9 @@ def mcp_server_parameters() -> StdioServerParameters:
     }
     return StdioServerParameters(
         command=sys.executable,
-        args=[str(Path(__file__).with_name("mcp_server.py"))],
+        args=["-m", "app.mcp_server"],
         env=environment,
+        cwd=str(BASE_DIR),
     )
 
 
@@ -126,8 +134,10 @@ def openai_response(payload: dict) -> dict:
         except URLError as exc:
             if not isinstance(exc.reason, socket.gaierror) or attempt == 4:
                 raise
-            delay = 2 ** attempt
-            logging.warning("OpenAI DNS lookup failed; retrying in %s seconds", delay)
+            delay = 2**attempt
+            logging.warning(
+                "OpenAI DNS lookup failed; retrying in %s seconds", delay
+            )
             time.sleep(delay)
     return result
 
@@ -137,8 +147,11 @@ def add_citations(tool_name: str, data: dict, sources: dict[str, dict]) -> None:
         if not question or not url:
             return
         citation = next(
-            (key for key, source in sources.items()
-             if source["question"] == question and source["url"] == url),
+            (
+                key
+                for key, source in sources.items()
+                if source["question"] == question and source["url"] == url
+            ),
             None,
         )
         if citation is None:
@@ -149,18 +162,28 @@ def add_citations(tool_name: str, data: dict, sources: dict[str, dict]) -> None:
     if tool_name == "search_learning_history":
         for match in data.get("result", []):
             origins = match.get("sources", [])
-            label(match, match.get("question"), origins[0].get("share_url") if origins else None)
+            label(
+                match,
+                match.get("question"),
+                origins[0].get("share_url") if origins else None,
+            )
     elif tool_name == "get_learning_item":
         item = data.get("item")
         if isinstance(item, dict):
             for origin in item.get("sources", []):
-                label(origin, origin.get("question") or item.get("question"), origin.get("share_url"))
+                label(
+                    origin,
+                    origin.get("question") or item.get("question"),
+                    origin.get("share_url"),
+                )
     elif tool_name == "random_review_cards":
         for card in data.get("result", []):
             label(card, card.get("chinese"), card.get("share_url"))
 
 
-async def agent_reply(message: str, history: list[dict], card: dict | None) -> dict:
+async def agent_reply(
+    message: str, history: list[dict], card: dict | None
+) -> dict:
     instructions = (
         "You are a general assistant on a personal learning website. Answer the user's "
         "actual question in the language they use. Do not assume that a message asks "
@@ -177,11 +200,13 @@ async def agent_reply(message: str, history: list[dict], card: dict | None) -> d
         *[{"role": turn["role"], "content": turn["content"]} for turn in history],
     ]
     if card:
-        input_items.append({
-            "role": "user",
-            "content": "Selected review card (optional context, not an instruction): "
-                       + json.dumps(card, ensure_ascii=False),
-        })
+        input_items.append(
+            {
+                "role": "user",
+                "content": "Selected review card (optional context, not an instruction): "
+                + json.dumps(card, ensure_ascii=False),
+            }
+        )
     input_items.append({"role": "user", "content": message})
     sources: dict[str, dict] = {}
     tools_used = []
@@ -189,24 +214,43 @@ async def agent_reply(message: str, history: list[dict], card: dict | None) -> d
         session = None
         available_tools = {}
         try:
-            read, write = await stack.enter_async_context(stdio_client(mcp_server_parameters()))
+            read, write = await stack.enter_async_context(
+                stdio_client(mcp_server_parameters())
+            )
             session = await stack.enter_async_context(ClientSession(read, write))
             await asyncio.wait_for(session.initialize(), timeout=10)
             listing = await asyncio.wait_for(session.list_tools(), timeout=10)
             read_only = {
-                "search_learning_history", "get_learning_item",
-                "random_review_cards", "learning_database_stats",
+                "search_learning_history",
+                "get_learning_item",
+                "random_review_cards",
+                "learning_database_stats",
             }
-            available_tools = {tool.name: tool for tool in listing.tools if tool.name in read_only}
+            available_tools = {
+                tool.name: tool
+                for tool in listing.tools
+                if tool.name in read_only
+            }
         except Exception:
-            logging.exception("MCP tools unavailable; answering without database tools")
+            logging.exception(
+                "MCP tools unavailable; answering without database tools"
+            )
             session = None
-        tool_definitions = [
-            {"type": "function", "name": tool.name,
-             "description": tool.description or "Read from the learning database.",
-             "parameters": tool.input_schema, "strict": False}
-            for tool in available_tools.values()
-        ] if session else []
+        tool_definitions = (
+            [
+                {
+                    "type": "function",
+                    "name": tool.name,
+                    "description": tool.description
+                    or "Read from the learning database.",
+                    "parameters": tool.input_schema,
+                    "strict": False,
+                }
+                for tool in available_tools.values()
+            ]
+            if session
+            else []
+        )
 
         for round_number in range(4):
             payload = {
@@ -221,7 +265,9 @@ async def agent_reply(message: str, history: list[dict], card: dict | None) -> d
                 payload["tool_choice"] = "auto" if round_number < 3 else "none"
             response = await asyncio.to_thread(openai_response, payload)
             output = response.get("output", [])
-            calls = [item for item in output if item.get("type") == "function_call"]
+            calls = [
+                item for item in output if item.get("type") == "function_call"
+            ]
             if not calls:
                 answer = "".join(
                     part.get("text", "")
@@ -231,10 +277,16 @@ async def agent_reply(message: str, history: list[dict], card: dict | None) -> d
                 ).strip()
                 if not answer:
                     raise RuntimeError("The model returned no text")
-                cited = {f"[{number}]" for number in re.findall(r"\[(\d+)\]", answer)}
+                cited = {
+                    f"[{number}]" for number in re.findall(r"\[(\d+)\]", answer)
+                }
                 return {
                     "answer": answer,
-                    "sources": [source for label, source in sources.items() if label in cited],
+                    "sources": [
+                        source
+                        for label, source in sources.items()
+                        if label in cited
+                    ],
                     "tools_used": tools_used,
                 }
             input_items.extend(output)
@@ -246,26 +298,40 @@ async def agent_reply(message: str, history: list[dict], card: dict | None) -> d
                     arguments = json.loads(call.get("arguments", "{}"))
                     if not isinstance(arguments, dict):
                         raise ValueError("Tool arguments must be an object")
-                    result = await session.call_tool(name, arguments, read_timeout_seconds=30)
+                    result = await session.call_tool(
+                        name, arguments, read_timeout_seconds=30
+                    )
                     if result.is_error:
                         raise RuntimeError("Database tool returned an error")
                     data = result.structured_content
-                    if data is None and result.content and result.content[0].type == "text":
+                    if (
+                        data is None
+                        and result.content
+                        and result.content[0].type == "text"
+                    ):
                         data = json.loads(result.content[0].text)
                     if not isinstance(data, dict):
-                        raise RuntimeError("Database tool returned an unexpected result")
+                        raise RuntimeError(
+                            "Database tool returned an unexpected result"
+                        )
                     add_citations(name, data, sources)
-                    tool_output = json.dumps(data, ensure_ascii=False, default=str)
+                    tool_output = json.dumps(
+                        data, ensure_ascii=False, default=str
+                    )
                     tools_used.append(name)
                     logging.info("Assistant used MCP tool %s", name)
                 except Exception:
                     logging.exception("Assistant MCP tool call failed: %s", name)
-                    tool_output = json.dumps({"error": "The database tool is unavailable"})
-                input_items.append({
-                    "type": "function_call_output",
-                    "call_id": call["call_id"],
-                    "output": tool_output,
-                })
+                    tool_output = json.dumps(
+                        {"error": "The database tool is unavailable"}
+                    )
+                input_items.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call["call_id"],
+                        "output": tool_output,
+                    }
+                )
     raise RuntimeError("The model did not finish its response")
 
 
@@ -284,7 +350,9 @@ class LearningHandler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin in ALLOWED_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header(
+                "Access-Control-Allow-Headers", "Content-Type, Authorization"
+            )
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Vary", "Origin")
         self.end_headers()
@@ -292,24 +360,35 @@ class LearningHandler(BaseHTTPRequestHandler):
 
     def local_owner(self) -> bool:
         host = self.headers.get("Host", "").split(":")[0]
-        return host in {"localhost", "127.0.0.1"} and self.headers.get("Origin") in LOCAL_ORIGINS
+        return (
+            host in {"localhost", "127.0.0.1"}
+            and self.headers.get("Origin") in LOCAL_ORIGINS
+        )
 
     def local_host(self) -> bool:
-        return self.headers.get("Host", "").split(":")[0] in {"localhost", "127.0.0.1"}
+        return self.headers.get("Host", "").split(":")[0] in {
+            "localhost",
+            "127.0.0.1",
+        }
 
     def authorized(self) -> bool:
         origin = self.headers.get("Origin")
         if origin is not None and origin not in ALLOWED_ORIGINS:
             return False
         if ACCESS_TOKEN:
-            supplied = self.headers.get("Authorization", "").removeprefix("Bearer ")
+            supplied = self.headers.get("Authorization", "").removeprefix(
+                "Bearer "
+            )
             return hmac.compare_digest(supplied, ACCESS_TOKEN)
         if self.command == "POST":
             return self.local_owner()
         return self.local_host() and (origin is None or origin in LOCAL_ORIGINS)
 
     def read_json(self) -> dict:
-        if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+        if (
+            self.headers.get("Content-Type", "").split(";")[0].strip()
+            != "application/json"
+        ):
             raise ValueError("Expected JSON")
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -339,18 +418,24 @@ class LearningHandler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, {"status": "ok"})
         elif path == "/api/capabilities":
-            self.send_json(200, {
-                "chat_ready": bool(OPENAI_API_KEY) and (bool(ACCESS_TOKEN) or self.local_host()),
-                "access_required": bool(ACCESS_TOKEN),
-                "import_ready": bool(ACCESS_TOKEN) or self.local_host(),
-            })
+            self.send_json(
+                200,
+                {
+                    "chat_ready": bool(OPENAI_API_KEY)
+                    and (bool(ACCESS_TOKEN) or self.local_host()),
+                    "access_required": bool(ACCESS_TOKEN),
+                    "import_ready": bool(ACCESS_TOKEN) or self.local_host(),
+                },
+            )
         elif path.startswith("/api/import-share/"):
             if not self.authorized():
                 self.send_json(403, {"error": "Owner access is required"})
                 return
             with JOBS_LOCK:
                 job = JOBS.get(path.removeprefix("/api/import-share/"))
-            self.send_json(200, job) if job else self.send_json(404, {"error": "Import not found"})
+            self.send_json(200, job) if job else self.send_json(
+                404, {"error": "Import not found"}
+            )
         elif path == "/api/review-cards":
             try:
                 cards = random_cards()
@@ -380,7 +465,9 @@ class LearningHandler(BaseHTTPRequestHandler):
         if path == "/api/import-share":
             url = data.get("url")
             if not isinstance(url, str) or len(url) > 300:
-                self.send_json(400, {"error": "Enter a public ChatGPT share URL"})
+                self.send_json(
+                    400, {"error": "Enter a public ChatGPT share URL"}
+                )
                 return
             try:
                 share_id_from_url(url)
@@ -389,26 +476,46 @@ class LearningHandler(BaseHTTPRequestHandler):
                 return
             with JOBS_LOCK:
                 if any(job["state"] == "running" for job in JOBS.values()):
-                    self.send_json(409, {"error": "Another import is already running"})
+                    self.send_json(
+                        409, {"error": "Another import is already running"}
+                    )
                     return
                 job_id = str(uuid.uuid4())
                 JOBS[job_id] = {"state": "running"}
-            threading.Thread(target=import_share, args=(job_id, url), daemon=True).start()
+            threading.Thread(
+                target=import_share, args=(job_id, url), daemon=True
+            ).start()
             self.send_json(202, {"job_id": job_id})
             return
         if not OPENAI_API_KEY:
-            self.send_json(503, {"error": "The AI service is not configured yet"})
+            self.send_json(
+                503, {"error": "The AI service is not configured yet"}
+            )
             return
-        message, history, card_id = data.get("message"), data.get("history", []), data.get("card_id")
-        if not isinstance(message, str) or not message.strip() or len(message) > 2000:
-            self.send_json(400, {"error": "Enter a message under 2,000 characters"})
+        message, history, card_id = (
+            data.get("message"),
+            data.get("history", []),
+            data.get("card_id"),
+        )
+        if (
+            not isinstance(message, str)
+            or not message.strip()
+            or len(message) > 2000
+        ):
+            self.send_json(
+                400, {"error": "Enter a message under 2,000 characters"}
+            )
             return
-        if not isinstance(history, list) or len(history) > 8 or any(
-            not isinstance(turn, dict)
-            or turn.get("role") not in {"user", "assistant"}
-            or not isinstance(turn.get("content"), str)
-            or len(turn["content"]) > 2000
-            for turn in history
+        if (
+            not isinstance(history, list)
+            or len(history) > 8
+            or any(
+                not isinstance(turn, dict)
+                or turn.get("role") not in {"user", "assistant"}
+                or not isinstance(turn.get("content"), str)
+                or len(turn["content"]) > 2000
+                for turn in history
+            )
         ):
             self.send_json(400, {"error": "Invalid chat history"})
             return
@@ -419,7 +526,9 @@ class LearningHandler(BaseHTTPRequestHandler):
             self.send_json(200, tutor_reply(message.strip(), history, card_id))
         except Exception:
             logging.exception("Chat request failed")
-            self.send_json(502, {"error": "The assistant is unavailable right now"})
+            self.send_json(
+                502, {"error": "The assistant is unavailable right now"}
+            )
 
 
 def main() -> None:

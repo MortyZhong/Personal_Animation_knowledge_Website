@@ -2,7 +2,7 @@
 """Read a public ChatGPT share directly into the local PostgreSQL database.
 
 Install: python3 -m pip install -r english-rag/requirements.txt
-Example: english-rag/.venv/bin/python english-rag/ingest_share.py
+Example: PYTHONPATH=english-rag english-rag/.venv/bin/python -m app.rag.ingest
 
 The page's linear_conversation array defines the order. Message UUIDs are retained
 as stable keys and imported once across all share links, never sorted
@@ -20,56 +20,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-
-DB_NAME = "english_rag"
-DB_USER = "english_rag"
-DB_PORT = 55432
-
-
-def initialize_schema_if_missing(cursor) -> bool:
-    cursor.execute("""SELECT to_regclass('public.conversations'),
-                             to_regclass('public.messages'),
-                             to_regclass('public.knowledge_items'),
-                             to_regclass('public.knowledge_sources'),
-                             to_regclass('public.rag_messages'),
-                             to_regclass('public.rag_documents')""")
-    if all(cursor.fetchone()):
-        return False
-    schema = (Path(__file__).resolve().parent / "schema.sql").read_text(encoding="utf-8")
-    for statement in schema.split(";"):
-        if statement.strip():
-            cursor.execute(statement)
-    return True
-
-
-def local_setting(name: str) -> str | None:
-    if os.environ.get(name):
-        return os.environ[name]
-    config = Path(__file__).resolve().parent / ".env"
-    if config.exists():
-        for line in config.read_text(encoding="utf-8").splitlines():
-            if line.startswith(name + "="):
-                return line.partition("=")[2].strip()
-    return None
-
-
-def database_connection() -> dict:
-    base_dir = Path(__file__).resolve().parent
-    password_file = Path(local_setting("DB_PASSWORD_FILE") or base_dir / "db_password.txt")
-    if not password_file.exists():
-        raise RuntimeError(f"Docker database password file is missing: {password_file}")
-    return {
-        "host": local_setting("DB_HOST") or "127.0.0.1",
-        "port": int(local_setting("DB_PORT") or DB_PORT),
-        "user": DB_USER,
-        "password": password_file.read_text(encoding="utf-8").strip(),
-    }
+from app.config import DB_NAME, RUNTIME_DIR, database_connection, local_setting
+from app.db import initialize_schema_if_missing
+from app.rag.knowledge import refresh_knowledge
+from app.rag.review_cards import refresh_review_cards
 
 
 def share_id_from_url(url: str) -> str:
     parsed = urlparse(url)
     parts = parsed.path.strip("/").split("/")
-    if parsed.scheme != "https" or parsed.hostname != "chatgpt.com" or len(parts) != 2 or parts[0] != "share" or not parts[1]:
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "chatgpt.com"
+        or len(parts) != 2
+        or parts[0] != "share"
+        or not parts[1]
+    ):
         raise ValueError("Expected an https://chatgpt.com/share/<id> URL")
     return parts[1]
 
@@ -99,21 +65,29 @@ def fetch_share(url: str, timeout_ms: int, headed: bool) -> dict:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
-        raise RuntimeError("Install Playwright: python3 -m pip install playwright && python3 -m playwright install chromium") from exc
+        raise RuntimeError(
+            "Install Playwright: python3 -m pip install playwright && python3 -m playwright install chromium"
+        ) from exc
 
     share_id = share_id_from_url(url)
-    browser_libs = Path(__file__).resolve().parent / ".runtime" / "browser-libs"
+    browser_libs = RUNTIME_DIR / "browser-libs"
     if browser_libs.is_dir():
         os.environ["LD_LIBRARY_PATH"] = str(browser_libs) + (
-            ":" + os.environ["LD_LIBRARY_PATH"] if os.environ.get("LD_LIBRARY_PATH") else ""
+            ":" + os.environ["LD_LIBRARY_PATH"]
+            if os.environ.get("LD_LIBRARY_PATH")
+            else ""
         )
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not headed)
         try:
             page = browser.new_page()
-            response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            response = page.goto(
+                url, wait_until="domcontentloaded", timeout=timeout_ms
+            )
             if response is not None and response.status >= 400:
-                raise RuntimeError(f"Share page returned HTTP {response.status}: {page.title()}")
+                raise RuntimeError(
+                    f"Share page returned HTTP {response.status}: {page.title()}"
+                )
             page.wait_for_function(
                 """shareId => Object.values(window.__reactRouterContext?.state?.loaderData ?? {})
                     .some(route => route?.sharedConversationId === shareId &&
@@ -138,8 +112,14 @@ def normalize(data: dict, url: str) -> list[dict]:
     share_id = share_id_from_url(url)
     nodes = data.get("linear_conversation")
     mapping = data.get("mapping")
-    if data.get("conversation_id") != share_id or not isinstance(nodes, list) or not isinstance(mapping, dict):
-        raise ValueError("Share data lacks the expected conversation ID, linear order, or mapping")
+    if (
+        data.get("conversation_id") != share_id
+        or not isinstance(nodes, list)
+        or not isinstance(mapping, dict)
+    ):
+        raise ValueError(
+            "Share data lacks the expected conversation ID, linear order, or mapping"
+        )
 
     records = []
     seen = set()
@@ -149,9 +129,13 @@ def normalize(data: dict, url: str) -> list[dict]:
             raise ValueError(f"Invalid node at position {position}")
         node_id = node["id"]
         if node_id in seen or node_id not in mapping:
-            raise ValueError(f"Duplicate or unmapped node at position {position}: {node_id}")
+            raise ValueError(
+                f"Duplicate or unmapped node at position {position}: {node_id}"
+            )
         if position and node.get("parent") != previous_id:
-            raise ValueError(f"Broken parent chain at position {position}: {node_id}")
+            raise ValueError(
+                f"Broken parent chain at position {position}: {node_id}"
+            )
         seen.add(node_id)
         previous_id = node_id
 
@@ -181,7 +165,8 @@ def normalize(data: dict, url: str) -> list[dict]:
                 "text": plain_text(content),
                 "content": content,
                 "status": message.get("status"),
-                "model": metadata.get("model_slug") or metadata.get("resolved_model_slug"),
+                "model": metadata.get("model_slug")
+                or metadata.get("resolved_model_slug"),
                 "raw_message": message,
             }
         )
@@ -197,16 +182,22 @@ def knowledge_counts(cursor) -> dict[str, int]:
     return {"pairs": pairs, "items": items, "exact": exact, "semantic": semantic}
 
 
-def write_postgres(data: dict, records: list[dict], url: str) -> tuple[dict[str, int], dict[str, int]]:
+def write_postgres(
+    data: dict, records: list[dict], url: str
+) -> tuple[dict[str, int], dict[str, int]]:
     try:
         import psycopg
         from psycopg.types.json import Jsonb
     except ImportError as exc:
-        raise RuntimeError("Install dependencies: python3 -m pip install -r english-rag/requirements.txt") from exc
+        raise RuntimeError(
+            "Install dependencies: python3 -m pip install -r english-rag/requirements.txt"
+        ) from exc
 
     connection = database_connection()
     with psycopg.connect(
-        dbname="postgres", autocommit=True, **connection,
+        dbname="postgres",
+        autocommit=True,
+        **connection,
     ) as admin:
         exists = admin.execute(
             "SELECT 1 FROM pg_database WHERE datname = %s", (DB_NAME,)
@@ -214,10 +205,9 @@ def write_postgres(data: dict, records: list[dict], url: str) -> tuple[dict[str,
         if not exists:
             admin.execute("CREATE DATABASE english_rag")
     with psycopg.connect(
-        dbname=DB_NAME, **connection,
+        dbname=DB_NAME,
+        **connection,
     ) as db:
-        from knowledge import refresh_knowledge
-
         with db.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(71944612039371850)")
             initialize_schema_if_missing(cursor)
@@ -256,15 +246,22 @@ def write_postgres(data: dict, records: list[dict], url: str) -> tuple[dict[str,
                    created_at=EXCLUDED.created_at, updated_at=EXCLUDED.updated_at,
                    fetched_at=EXCLUDED.fetched_at""",
                 (
-                    data["conversation_id"], data.get("backing_conversation_id"),
-                    url, data.get("title"), utc_time(data.get("create_time")),
+                    data["conversation_id"],
+                    data.get("backing_conversation_id"),
+                    url,
+                    data.get("title"),
+                    utc_time(data.get("create_time")),
                     utc_time(data.get("update_time")),
                 ),
             )
-            cursor.execute("SELECT message_id FROM messages WHERE message_id = ANY(%s::uuid[])",
-                           ([row["message_id"] for row in records],))
+            cursor.execute(
+                "SELECT message_id FROM messages WHERE message_id = ANY(%s::uuid[])",
+                ([row["message_id"] for row in records],),
+            )
             existing_ids = {str(row[0]) for row in cursor.fetchall()}
-            new_records = [row for row in records if row["message_id"] not in existing_ids]
+            new_records = [
+                row for row in records if row["message_id"] not in existing_ids
+            ]
             cursor.executemany(
                 """INSERT INTO messages
                    (conversation_id, message_id, position, parent_id, role,
@@ -273,11 +270,21 @@ def write_postgres(data: dict, records: list[dict], url: str) -> tuple[dict[str,
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 [
                     (
-                        row["conversation_id"], row["message_id"], row["position"],
-                        row["parent_id"], row["role"], row["author_name"],
-                        row["recipient"], row["channel"], row["created_at"],
-                        row["updated_at"], row["content_type"], row["text"],
-                        Jsonb(row["content"]), row["status"], row["model"],
+                        row["conversation_id"],
+                        row["message_id"],
+                        row["position"],
+                        row["parent_id"],
+                        row["role"],
+                        row["author_name"],
+                        row["recipient"],
+                        row["channel"],
+                        row["created_at"],
+                        row["updated_at"],
+                        row["content_type"],
+                        row["text"],
+                        Jsonb(row["content"]),
+                        row["status"],
+                        row["model"],
                         Jsonb(row["raw_message"]),
                     )
                     for row in new_records
@@ -285,7 +292,6 @@ def write_postgres(data: dict, records: list[dict], url: str) -> tuple[dict[str,
             )
         if new_records or duplicates_removed:
             knowledge = refresh_knowledge(db)
-            from seed_review_cards import refresh_review_cards
             refresh_review_cards(db)
         else:
             with db.cursor() as cursor:
@@ -298,37 +304,58 @@ def write_postgres(data: dict, records: list[dict], url: str) -> tuple[dict[str,
             else:
                 knowledge["review_cards"] = 0
         return {
-            "seen": len(records), "already_stored": len(existing_ids),
-            "new": len(new_records), "duplicates_removed": duplicates_removed,
+            "seen": len(records),
+            "already_stored": len(existing_ids),
+            "new": len(new_records),
+            "duplicates_removed": duplicates_removed,
         }, knowledge
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("url", nargs="?", default=local_setting("SHARE_URL"),
-                        help="Public share URL (defaults to SHARE_URL in sibling .env)")
-    parser.add_argument("--input-json", type=Path, help="Read saved share page data instead of opening a browser")
-    parser.add_argument("--timeout", type=int, default=60, help="Page timeout in seconds")
-    parser.add_argument("--headed", action="store_true", help="Show browser for troubleshooting")
+    parser.add_argument(
+        "url",
+        nargs="?",
+        default=local_setting("SHARE_URL"),
+        help="Public share URL (defaults to SHARE_URL in sibling .env)",
+    )
+    parser.add_argument(
+        "--input-json",
+        type=Path,
+        help="Read saved share page data instead of opening a browser",
+    )
+    parser.add_argument(
+        "--timeout", type=int, default=60, help="Page timeout in seconds"
+    )
+    parser.add_argument(
+        "--headed", action="store_true", help="Show browser for troubleshooting"
+    )
     args = parser.parse_args()
     if not args.url:
         parser.error("Provide a share URL or set SHARE_URL in english-rag/.env")
     try:
         data = (
             json.loads(args.input_json.read_text(encoding="utf-8"))
-            if args.input_json else fetch_share(args.url, args.timeout * 1000, args.headed)
+            if args.input_json
+            else fetch_share(args.url, args.timeout * 1000, args.headed)
         )
         records = normalize(data, args.url)
         import_counts, knowledge = write_postgres(data, records, args.url)
     except Exception as exc:
         print(f"Import failed: {exc}", file=sys.stderr)
         return 1
-    print(f"Share {data['conversation_id']}: {import_counts['seen']} messages in source order; "
-          f"{import_counts['already_stored']} already stored, {import_counts['new']} newly imported")
+    print(
+        f"Share {data['conversation_id']}: {import_counts['seen']} messages in source order; "
+        f"{import_counts['already_stored']} already stored, {import_counts['new']} newly imported"
+    )
     if import_counts["duplicates_removed"]:
-        print(f"Removed {import_counts['duplicates_removed']} overlapping copies from earlier imports")
-    print(f"Knowledge: {knowledge['items']} items from {knowledge['pairs']} Q&A pairs; "
-          f"{knowledge['exact']} exact and {knowledge['semantic']} semantic duplicates merged")
+        print(
+            f"Removed {import_counts['duplicates_removed']} overlapping copies from earlier imports"
+        )
+    print(
+        f"Knowledge: {knowledge['items']} items from {knowledge['pairs']} Q&A pairs; "
+        f"{knowledge['exact']} exact and {knowledge['semantic']} semantic duplicates merged"
+    )
     print(f"Database: {DB_NAME} via {database_connection()['host']}")
     return 0
 

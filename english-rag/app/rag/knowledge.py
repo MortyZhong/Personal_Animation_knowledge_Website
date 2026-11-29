@@ -10,17 +10,27 @@ import unicodedata
 import uuid
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from pathlib import Path
+
+from app.config import DB_NAME, RUNTIME_DIR, database_connection
+from app.db import initialize_schema_if_missing
 
 
 MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 MIN_SIMILARITY = 0.93
 MIN_TEXT_OVERLAP = 0.35
 ITEM_NAMESPACE = uuid.UUID("4c2a9c89-4785-4f6f-a4b0-bcb3c7d0044f")
-NEGATION = re.compile(r"不|没|無|无|非|别|勿|不能|不会|不想|\b(?:not|no|never|without|cannot|can't|don't|won't)\b", re.I)
+NEGATION = re.compile(
+    r"不|没|無|无|非|别|勿|不能|不会|不想|\b(?:not|no|never|without|cannot|can't|don't|won't)\b",
+    re.I,
+)
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 ENGLISH_WORD = re.compile(r"[a-z]{3,}", re.I)
-COMMON_WORDS = {"the", "and", "for", "with", "that", "this", "what", "how", "say", "english", "translate", "you", "your", "are", "was", "were", "have", "has", "had", "can", "could", "would", "should", "from", "about", "into", "like", "really", "found", "it's", "why"}
+COMMON_WORDS = {
+    "the", "and", "for", "with", "that", "this", "what", "how", "say",
+    "english", "translate", "you", "your", "are", "was", "were", "have",
+    "has", "had", "can", "could", "would", "should", "from", "about",
+    "into", "like", "really", "found", "it's", "why",
+}
 
 
 @dataclass(frozen=True)
@@ -47,12 +57,22 @@ def extract_pairs(rows: list[dict]) -> list[Pair]:
     def finish() -> None:
         if pending is None or not candidates:
             return
-        chosen = next((row for row in reversed(candidates) if row["channel"] == "final"), candidates[-1])
-        pairs.append(Pair(
-            pending["conversation_id"], pending["message_id"], chosen["message_id"],
-            pending["position"], chosen["position"], pending["text"].strip(),
-            chosen["text"].strip(), pending["created_at"],
-        ))
+        chosen = next(
+            (row for row in reversed(candidates) if row["channel"] == "final"),
+            candidates[-1],
+        )
+        pairs.append(
+            Pair(
+                pending["conversation_id"],
+                pending["message_id"],
+                chosen["message_id"],
+                pending["position"],
+                chosen["position"],
+                pending["text"].strip(),
+                chosen["text"].strip(),
+                pending["created_at"],
+            )
+        )
 
     current_conversation = None
     for row in rows:
@@ -65,7 +85,12 @@ def extract_pairs(rows: list[dict]) -> list[Pair]:
             finish()
             pending = row if row["text"] and row["text"].strip() else None
             candidates = []
-        elif pending is not None and row["role"] == "assistant" and row["text"] and row["text"].strip():
+        elif (
+            pending is not None
+            and row["role"] == "assistant"
+            and row["text"]
+            and row["text"].strip()
+        ):
             if row["channel"] in (None, "final") and row["recipient"] in (None, "all"):
                 candidates.append(row)
     finish()
@@ -87,12 +112,15 @@ def compatible(a: str, b: str) -> bool:
 
 
 def embed(questions: list[str]):
-    base = Path(__file__).resolve().parent / ".runtime"
-    os.environ.setdefault("HF_HOME", str(base / "hf-cache"))
+    os.environ.setdefault("HF_HOME", str(RUNTIME_DIR / "hf-cache"))
     import numpy as np
     from fastembed import TextEmbedding
 
-    model = TextEmbedding(model_name=MODEL_NAME, cache_dir=str(base / "model-cache"), threads=4)
+    model = TextEmbedding(
+        model_name=MODEL_NAME,
+        cache_dir=str(RUNTIME_DIR / "model-cache"),
+        threads=4,
+    )
     vectors = np.asarray(list(model.embed(questions, batch_size=32)), dtype=np.float32)
     if len(vectors):
         vectors /= np.linalg.norm(vectors, axis=1)[:, None]
@@ -107,11 +135,24 @@ def build_groups(pairs: list[Pair]):
     for pair in pairs:
         by_question.setdefault(normalized_question(pair.question), []).append(pair)
     for occurrences in by_question.values():
-        occurrences.sort(key=lambda pair: (str(pair.created_at or ""), str(pair.conversation_id), pair.user_position))
-    keys = sorted(by_question, key=lambda key: (
-        (str(by_question[key][0].created_at or ""), str(by_question[key][0].conversation_id),
-         by_question[key][0].user_position), key
-    ))
+        occurrences.sort(
+            key=lambda pair: (
+                str(pair.created_at or ""),
+                str(pair.conversation_id),
+                pair.user_position,
+            )
+        )
+    keys = sorted(
+        by_question,
+        key=lambda key: (
+            (
+                str(by_question[key][0].created_at or ""),
+                str(by_question[key][0].conversation_id),
+                by_question[key][0].user_position,
+            ),
+            key,
+        ),
+    )
     if not keys:
         return [], by_question, np.empty((0, 384), dtype=np.float32)
     vectors = embed(keys)
@@ -122,7 +163,10 @@ def build_groups(pairs: list[Pair]):
         best = MIN_SIMILARITY
         for group_index, group in enumerate(groups):
             scores = [float(similarity[index, member]) for member in group]
-            if all(score >= MIN_SIMILARITY and compatible(key, keys[member]) for score, member in zip(scores, group)):
+            if all(
+                score >= MIN_SIMILARITY and compatible(key, keys[member])
+                for score, member in zip(scores, group)
+            ):
                 score = min(scores)
                 if score > best:
                     choice, best = group_index, score
@@ -150,36 +194,76 @@ def refresh_knowledge(db) -> dict[str, int]:
     for keys, group, vectors, similarity in groups:
         canonical_key = keys[group[0]]
         canonical = by_question[canonical_key][0]
-        item_id = uuid.uuid5(ITEM_NAMESPACE, f"{canonical.conversation_id}:{canonical.user_message_id}")
+        item_id = uuid.uuid5(
+            ITEM_NAMESPACE, f"{canonical.conversation_id}:{canonical.user_message_id}"
+        )
         source_count = sum(len(by_question[keys[index]]) for index in group)
-        items.append((item_id, canonical.question, canonical.answer, canonical_key,
-                      MODEL_NAME, vectors[group[0]].tolist(), source_count))
+        items.append(
+            (
+                item_id,
+                canonical.question,
+                canonical.answer,
+                canonical_key,
+                MODEL_NAME,
+                vectors[group[0]].tolist(),
+                source_count,
+            )
+        )
         for index in group:
             key = keys[index]
             for pair in by_question[key]:
-                kind = "canonical" if pair == canonical else ("exact" if index == group[0] else "semantic")
-                score = 1.0 if index == group[0] else min(1.0, float(similarity[group[0], index]))
+                kind = (
+                    "canonical"
+                    if pair == canonical
+                    else ("exact" if index == group[0] else "semantic")
+                )
+                score = (
+                    1.0
+                    if index == group[0]
+                    else min(1.0, float(similarity[group[0], index]))
+                )
                 exact_count += kind == "exact"
                 semantic_count += kind == "semantic"
-                sources.append((pair.conversation_id, pair.user_message_id,
-                                pair.assistant_message_id, item_id, pair.user_position,
-                                pair.assistant_position, pair.question, pair.answer, kind, score))
+                sources.append(
+                    (
+                        pair.conversation_id,
+                        pair.user_message_id,
+                        pair.assistant_message_id,
+                        item_id,
+                        pair.user_position,
+                        pair.assistant_position,
+                        pair.question,
+                        pair.answer,
+                        kind,
+                        score,
+                    )
+                )
     with db.cursor() as cursor:
         cursor.execute("DELETE FROM knowledge_sources")
         cursor.execute("DELETE FROM knowledge_items")
-        cursor.executemany("""INSERT INTO knowledge_items
+        cursor.executemany(
+            """INSERT INTO knowledge_items
             (item_id, question, answer, normalized_question, embedding_model, embedding, source_count)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)""", items)
-        cursor.executemany("""INSERT INTO knowledge_sources
+            VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            items,
+        )
+        cursor.executemany(
+            """INSERT INTO knowledge_sources
             (conversation_id, user_message_id, assistant_message_id, item_id,
              user_position, assistant_position, question, answer, match_kind, similarity)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""", sources)
-    return {"pairs": len(pairs), "items": len(items), "exact": exact_count, "semantic": semantic_count}
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            sources,
+        )
+    return {
+        "pairs": len(pairs),
+        "items": len(items),
+        "exact": exact_count,
+        "semantic": semantic_count,
+    }
 
 
 def main() -> int:
     import psycopg
-    from ingest_share import DB_NAME, database_connection, initialize_schema_if_missing
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
@@ -187,8 +271,10 @@ def main() -> int:
         with db.cursor() as cursor:
             initialize_schema_if_missing(cursor)
         result = refresh_knowledge(db)
-    print(f"Knowledge: {result['items']} items from {result['pairs']} Q&A pairs; "
-          f"{result['exact']} exact and {result['semantic']} semantic duplicates merged")
+    print(
+        f"Knowledge: {result['items']} items from {result['pairs']} Q&A pairs; "
+        f"{result['exact']} exact and {result['semantic']} semantic duplicates merged"
+    )
     return 0
 
 
