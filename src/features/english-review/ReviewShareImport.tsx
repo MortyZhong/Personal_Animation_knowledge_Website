@@ -5,6 +5,7 @@ import type { Capabilities, ImportJob } from "./types";
 
 const MAX_CONSECUTIVE_POLL_ERRORS = 5;
 const MAX_POLL_DURATION_MS = 5 * 60 * 1000;
+const INVALID_TOKEN_MESSAGE = "密码/token错误，更新只能由owner进行";
 
 export function ReviewShareImport({
   capabilities,
@@ -77,7 +78,7 @@ export function ReviewShareImport({
               "This import job is no longer available (the API may have restarted). Paste the share link to try again.",
             );
           } else if (cause.status === 403) {
-            setStatus("Owner access is required to check this import.");
+            setStatus(INVALID_TOKEN_MESSAGE);
           } else {
             setStatus(cause.message || "The import could not be checked.");
           }
@@ -142,9 +143,13 @@ export function ReviewShareImport({
         "Importing new messages and refreshing learning history and review cards…",
       );
     } catch (error) {
-      setStatus(
-        error instanceof Error ? error.message : "The import could not start.",
-      );
+      if (error instanceof ApiError && error.status === 403) {
+        setStatus(INVALID_TOKEN_MESSAGE);
+      } else {
+        setStatus(
+          error instanceof Error ? error.message : "The import could not start.",
+        );
+      }
     }
   }
 
