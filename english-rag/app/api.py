@@ -36,7 +36,7 @@ ALLOWED_ORIGINS = {
     value.strip()
     for value in os.environ.get(
         "REVIEW_ALLOWED_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,https://mortyzhong.github.io",
+        "http://localhost:5173,http://127.0.0.1:5173,https://mortyzhong.github.io,https://learn.morty.win",
     ).split(",")
     if value.strip()
 }
@@ -376,10 +376,10 @@ class LearningHandler(BaseHTTPRequestHandler):
         if origin is not None and origin not in ALLOWED_ORIGINS:
             return False
         if ACCESS_TOKEN:
-            supplied = self.headers.get("Authorization", "").removeprefix(
-                "Bearer "
-            )
-            return hmac.compare_digest(supplied, ACCESS_TOKEN)
+            auth = self.headers.get("Authorization", "")
+            if not auth.startswith("Bearer "):
+                return False
+            return hmac.compare_digest(auth.removeprefix("Bearer "), ACCESS_TOKEN)
         if self.command == "POST":
             return self.local_owner()
         return self.local_host() and (origin is None or origin in LOCAL_ORIGINS)

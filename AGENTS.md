@@ -38,7 +38,13 @@ This repository is a personal learning map built with React, TypeScript, and Vit
 ## 6. Development and change workflow
 
 - Use `npm ci` to install dependencies, `npm run dev` for local development, and `npm run build` to verify a production build. The GitHub Pages workflow uses Node.js 22, builds on pushes to `master`, and deploys `dist/`.
-- Preserve the Vite base path in `vite.config.ts` so assets work under `/Personal_Animation_knowledge_Website/`.
+- Keep the Vite `base` set to `"/"` in `vite.config.ts` so assets work at the custom GitHub Pages domain `https://learn.morty.win/`.
 - Follow the user's current authorization before changing the website. Ask first when a proposed website change has not already been approved. Explain material content or interaction changes before making them.
 - Never stage or commit temporary artifacts, including local review notes, scratch files, logs, screenshots, caches, test reports, and build output. Check the staged files before every commit and keep temporary work ignored or outside the repository. The published `public/ai-agents/graph.html` is a website asset, not a temporary artifact.
 - Keep existing test files read-only. Make focused changes, check the relevant behavior, and do not push to `master` without authorization because a push triggers deployment.
+
+## 7. Local agent team wakeup
+
+- When the user asks to wake up the project's agent team, first verify that this session is running inside Herdr (`HERDR_ENV=1`) and that the Herdr server is running (`herdr status`).
+- If the Herdr server is running and the local gitignored `agent-team/AGENTS.md` exists, read `agent-team/AGENTS.md` and follow its wakeup playbook to start all offline project employees in the `Personal_Animation_knowledge_Website` Herdr workspace without disturbing other workspaces, then report their live status.
+- If the Herdr server is not running, the session is outside Herdr, or `agent-team/AGENTS.md` is absent (for example, in a fresh clone), report the missing prerequisite to the user and stop.

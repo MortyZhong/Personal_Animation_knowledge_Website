@@ -32,7 +32,7 @@ services:
       DB_PASSWORD_FILE: /run/secrets/db_password
       REVIEW_HOST: 0.0.0.0
       REVIEW_PORT: 8000
-      REVIEW_ALLOWED_ORIGINS: ${REVIEW_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,https://mortyzhong.github.io}
+      REVIEW_ALLOWED_ORIGINS: ${REVIEW_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,https://mortyzhong.github.io,https://learn.morty.win}
       REVIEW_ACCESS_TOKEN: ${REVIEW_ACCESS_TOKEN:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
@@ -46,6 +46,41 @@ services:
         condition: service_healthy
     secrets:
       - db_password
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    dns:
+      - ${REVIEW_DNS_PRIMARY:-8.8.8.8}
+      - ${REVIEW_DNS_SECONDARY:-1.1.1.1}
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --protocol
+      - http2
+      - run
+    depends_on:
+      review-api:
+        condition: service_started
+  cloudflared-quick:
+    profiles: [quick-tunnel]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    dns:
+      - ${REVIEW_DNS_PRIMARY:-8.8.8.8}
+      - ${REVIEW_DNS_SECONDARY:-1.1.1.1}
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --protocol
+      - http2
+      - --url
+      - http://review-api:8000
+    depends_on:
+      review-api:
+        condition: service_started
 
 secrets:
   db_password:

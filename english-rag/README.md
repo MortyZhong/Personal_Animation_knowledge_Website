@@ -23,8 +23,9 @@ english-rag/
     002_review_cards.sql       # Review cards table definition
   scripts/
     build_review_font.py       # Subsets Noto Sans SC for current review cards
+    start_tunnel.py            # Starts a named or quick Cloudflare Tunnel and updates root .env.local
   .env.example                 # Environment variable template
-  compose.yaml                 # PostgreSQL and review-api Docker Compose services
+  compose.yaml                 # PostgreSQL, review API, and tunnel Docker Compose services
   Dockerfile.review-api        # Container image for the review API and MCP server
   requirements.txt             # Runtime Python dependencies
   requirements-font.txt        # Optional font subsetting dependencies
@@ -101,7 +102,38 @@ The API container uses `8.8.8.8` and `1.1.1.1` as external DNS upstreams, avoidi
 
 Share imports and chat require owner access. On the local Vite origin, the localhost-only API accepts them without a separate code. On a public API host, set a strong `REVIEW_ACCESS_TOKEN` on the backend. The page then shows an owner access-code field; the code is held only in page memory and is sent in the Authorization header. Without this token, the public API rejects imports and chat. The container includes Chromium and the local embedding model dependencies, and caches model files under the ignored `.runtime/` directory.
 
-The Compose service binds the API to localhost. To use the review page on GitHub Pages, run the API on a host that can reach PostgreSQL, put an HTTPS reverse proxy in front of it, and set the GitHub repository variable `REVIEW_API_BASE_URL` to the public API base, such as `https://api.example.com/api`. The Pages workflow passes this value to Vite at build time. Set `REVIEW_ALLOWED_ORIGINS` on the API host if the website origin differs from the default GitHub Pages origin. A local Docker database cannot serve the public page while the host is offline.
+The Compose service binds the API to localhost. Before exposing it through either tunnel, set a strong `REVIEW_ACCESS_TOKEN` in `english-rag/.env` and rebuild or restart `review-api` if that setting changed. The Cloudflare hostname must route to `http://review-api:8000` on the Docker Compose network. A tunnel only forwards requests while the local host and its containers are running.
+
+### Named Tunnel for GitHub Pages
+
+Create a Cloudflare Named Tunnel and configure its public hostname in Cloudflare. Put its connector token in `CLOUDFLARE_TUNNEL_TOKEN` in the Git-ignored `english-rag/.env`; keep the token out of command arguments and Git. Set `CLOUDFLARE_TUNNEL_URL` to that hostname, such as `https://api.example.com`, replacing the example value with the real hostname. The URL can also end in `/api`; the helper normalizes it to the public base URL. If you do not yet have a hostname, leave `CLOUDFLARE_TUNNEL_URL` empty and the helper will start the tunnel without changing `.env.local` or checking public health. You can provide the hostname later with `--public-url`.
+
+From the repository root, start the named tunnel with:
+
+```bash
+python3 english-rag/scripts/start_tunnel.py --mode named
+python3 english-rag/scripts/start_tunnel.py --mode named --skip-up --public-url https://api.example.com
+```
+
+The first command starts PostgreSQL, `review-api`, and `cloudflared` with the `review` and `tunnel` profiles. The second command is an example of configuring an already-running tunnel with an explicit public URL; use your own hostname. When a public URL is available, the helper writes `VITE_REVIEW_API_URL=https://api.example.com/api` to the Git-ignored root `.env.local` and checks `/api/health` through the tunnel. Restart `npm run dev` after `.env.local` changes. With `VITE_REVIEW_API_URL` set, Vite sends browser requests through the public HTTPS API instead of its local `/api` proxy.
+
+For the deployed GitHub Pages site, also set the GitHub repository variable `REVIEW_API_BASE_URL` to the public API URL ending in `/api`, such as `https://api.example.com/api`, and rebuild the site through its normal deployment workflow. The Pages workflow passes this value to Vite at build time. Set `REVIEW_ALLOWED_ORIGINS` on the API host if the website origin differs from the default GitHub Pages origin. Stop only the named connector with:
+
+```bash
+docker compose -f english-rag/compose.yaml --profile review --profile tunnel stop cloudflared
+```
+
+### Quick Tunnel for temporary testing
+
+Quick Tunnel creates a temporary `https://*.trycloudflare.com` hostname and needs no real Cloudflare token. Run `python3 english-rag/scripts/start_tunnel.py --mode quick` to start PostgreSQL, `review-api`, and `cloudflared-quick` with the `review` and `quick-tunnel` profiles. The helper reads the URL from `cloudflared-quick` logs, writes its `/api` URL to `.env.local`, and checks `/api/health`. The default `--mode auto` chooses Named Tunnel when a token is set in `english-rag/.env` or the process environment, otherwise Quick Tunnel. Use `--skip-up` to reuse an already-running connector.
+
+To stop only the Quick Tunnel connector:
+
+```bash
+docker compose -f english-rag/compose.yaml --profile review --profile quick-tunnel stop cloudflared-quick
+```
+
+A local Docker database cannot serve the public page while the host is offline.
 
 When a new import adds card text with characters absent from the bundled font, regenerate the font before the next website build. Install the separate font tooling with `english-rag/.venv/bin/pip install -r english-rag/requirements-font.txt`, then run `english-rag/.venv/bin/python english-rag/scripts/build_review_font.py`. The generator reads all current cards and subsets Noto Sans SC into `src/assets/fonts/review-noto-sc-600.woff2` alongside its `OFL.txt` license. The PostgreSQL expressions remain on the backend. Add an entry to `data/curated_expressions.json` only when an automatic extraction needs a verified manual correction.
 

@@ -17,3 +17,6 @@ __pycache__/
 /english-rag/.runtime/
 /english-rag/.venv/
 /english-rag/db_password.txt
+/agent-team/
+/.codex/
+/.agents/skills/herdr

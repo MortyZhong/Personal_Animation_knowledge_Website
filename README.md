@@ -8,7 +8,7 @@ even a devil may cry👿😭💥
 
 ## 🌐 Live Website
 
-[Explore My Learning Map](https://MortyZhong.github.io/Personal_Animation_knowledge_Website/)
+[Explore My Learning Map](https://learn.morty.win/)
 
 ## 📁 Project Structure
 
@@ -77,7 +77,7 @@ Hosted on **GitHub Pages** and automatically deployed with **GitHub Actions**.
 2. Push changes to the `master` branch.
 3. The workflow builds the website and deploys the generated `dist/` files.
 
-The review page additionally needs a public HTTPS API. Set the repository variable `REVIEW_API_BASE_URL` to its `/api` base before deploying this feature; the local Docker API is reachable only from the local machine.
+The review page additionally needs a public HTTPS API. Set the repository variable `REVIEW_API_BASE_URL` to `https://english-review-api.morty.win/api` before deploying this feature; the local Docker API is reachable only from the local machine.
 
 ---
 
