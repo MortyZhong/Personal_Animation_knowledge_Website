@@ -5,16 +5,19 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack
+import hashlib
 import hmac
 import json
 import logging
 import os
 import re
+import secrets
 import socket
 import sys
 import threading
 import time
 import uuid
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import URLError
 from urllib.parse import urlsplit
@@ -33,6 +36,19 @@ CARD_COUNT = 10
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna").strip()
 ACCESS_TOKEN = os.environ.get("REVIEW_ACCESS_TOKEN", "").strip()
+
+
+def configured_session_ttl() -> int:
+    try:
+        return max(60, int(os.environ.get("REVIEW_SESSION_TTL_SECONDS", "7200")))
+    except (TypeError, ValueError):
+        return 7200
+
+
+SESSION_COOKIE_NAME = "english_review_session"
+SESSION_TTL_SECONDS = configured_session_ttl()
+REVOKED_SESSIONS: dict[str, int] = {}
+SESSIONS_LOCK = threading.Lock()
 ALLOWED_ORIGINS = {
     value.strip()
     for value in os.environ.get(
@@ -44,6 +60,33 @@ ALLOWED_ORIGINS = {
 LOCAL_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
+
+
+def session_signature(session_id: str, expires_at: int) -> str:
+    message = f"owner-session:{session_id}:{expires_at}".encode("utf-8")
+    return hmac.new(ACCESS_TOKEN.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def access_token_matches(candidate: str) -> bool:
+    try:
+        return hmac.compare_digest(candidate, ACCESS_TOKEN)
+    except TypeError:
+        return False
+
+
+def mint_session() -> tuple[str, int]:
+    session_id = secrets.token_urlsafe(18)
+    expires_at = int(time.time()) + SESSION_TTL_SECONDS
+    return (
+        f"{session_id}.{expires_at}.{session_signature(session_id, expires_at)}",
+        expires_at,
+    )
+
+
+def prune_revoked_sessions(now: int) -> None:
+    for session_id, expires_at in list(REVOKED_SESSIONS.items()):
+        if expires_at <= now:
+            del REVOKED_SESSIONS[session_id]
 
 
 def warm_model() -> None:
@@ -356,7 +399,10 @@ def tutor_reply(message: str, history: list[dict], card_id: str | None) -> dict:
 
 
 class LearningHandler(BaseHTTPRequestHandler):
-    def send_json(self, status: int, payload: object) -> None:
+    def send_json(
+        self, status: int, payload: object, *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -366,14 +412,77 @@ class LearningHandler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin in ALLOWED_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Access-Control-Max-Age", "86400")
             self.send_header(
                 "Access-Control-Allow-Headers", "Content-Type, Authorization"
             )
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Vary", "Origin")
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def secure_cookie_required(self) -> bool:
+        origin = self.headers.get("Origin", "")
+        forwarded_proto = self.headers.get("X-Forwarded-Proto", "").split(",")[0]
+        return origin.startswith("https://") or forwarded_proto.strip().lower() == "https"
+
+    def session_cookie_header(self, value: str, max_age: int) -> str:
+        header = (
+            f"{SESSION_COOKIE_NAME}={value}; Path=/api; HttpOnly; "
+            f"SameSite=Lax; Max-Age={max_age}"
+        )
+        return header + ("; Secure" if self.secure_cookie_required() else "")
+
+    def valid_session(self) -> tuple[str, int] | None:
+        if not ACCESS_TOKEN:
+            return None
+        try:
+            cookies = SimpleCookie()
+            cookies.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            return None
+        morsel = cookies.get(SESSION_COOKIE_NAME)
+        if morsel is None:
+            return None
+        parts = morsel.value.split(".")
+        if (
+            len(parts) != 3
+            or not parts[0]
+            or not parts[1].isdigit()
+            or re.fullmatch(r"[0-9a-f]{64}", parts[2]) is None
+        ):
+            return None
+        session_id, expires_text, signature = parts
+        expires_at = int(expires_text)
+        now = int(time.time())
+        if expires_at <= now:
+            return None
+        if not hmac.compare_digest(signature, session_signature(session_id, expires_at)):
+            return None
+        with SESSIONS_LOCK:
+            prune_revoked_sessions(now)
+            if session_id in REVOKED_SESSIONS:
+                return None
+        return session_id, expires_at
+
+    def has_valid_bearer(self) -> bool:
+        if not ACCESS_TOKEN:
+            return False
+        auth = self.headers.get("Authorization", "")
+        return auth.startswith("Bearer ") and access_token_matches(
+            auth.removeprefix("Bearer ")
+        )
+
+    def has_valid_session_cookie(self) -> bool:
+        return self.valid_session() is not None
+
+    def is_authenticated(self) -> bool:
+        if not ACCESS_TOKEN:
+            return self.local_host()
+        return self.has_valid_bearer() or self.has_valid_session_cookie()
 
     def local_owner(self) -> bool:
         host = self.headers.get("Host", "").split(":")[0]
@@ -393,10 +502,10 @@ class LearningHandler(BaseHTTPRequestHandler):
         if origin is not None and origin not in ALLOWED_ORIGINS:
             return False
         if ACCESS_TOKEN:
-            auth = self.headers.get("Authorization", "")
-            if not auth.startswith("Bearer "):
-                return False
-            return hmac.compare_digest(auth.removeprefix("Bearer "), ACCESS_TOKEN)
+            return self.has_valid_bearer() or (
+                self.has_valid_session_cookie()
+                and (self.command != "POST" or origin in ALLOWED_ORIGINS or self.local_host())
+            )
         if self.command == "POST":
             return self.local_owner()
         return self.local_host() and (origin is None or origin in LOCAL_ORIGINS)
@@ -442,6 +551,8 @@ class LearningHandler(BaseHTTPRequestHandler):
                     and (bool(ACCESS_TOKEN) or self.local_host()),
                     "access_required": bool(ACCESS_TOKEN),
                     "import_ready": bool(ACCESS_TOKEN) or self.local_host(),
+                    "authenticated": self.is_authenticated(),
+                    "session_ttl_seconds": SESSION_TTL_SECONDS,
                 },
             )
         elif path.startswith("/api/import-share/"):
@@ -469,6 +580,62 @@ class LearningHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path in {"/api/auth/login", "/api/auth/logout"}:
+            origin = self.headers.get("Origin")
+            if origin is not None and origin not in ALLOWED_ORIGINS:
+                self.send_json(403, {"error": "Origin is not allowed"})
+                return
+            if path == "/api/auth/logout":
+                session = self.valid_session()
+                if session is not None:
+                    with SESSIONS_LOCK:
+                        prune_revoked_sessions(int(time.time()))
+                        REVOKED_SESSIONS[session[0]] = session[1]
+                self.send_json(
+                    200, {"authenticated": False},
+                    extra_headers={"Set-Cookie": self.session_cookie_header("", 0)},
+                )
+                return
+            if not ACCESS_TOKEN:
+                if self.local_owner():
+                    self.send_json(200, {
+                        "authenticated": True,
+                        "access_required": False,
+                        "expires_at": None,
+                        "ttl_seconds": SESSION_TTL_SECONDS,
+                    })
+                else:
+                    self.send_json(403, {"error": "Owner access is required"})
+                return
+            try:
+                data = self.read_json()
+            except (ValueError, json.JSONDecodeError) as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            access_code = data.get("access_code")
+            if (
+                not isinstance(access_code, str)
+                or not access_code.strip()
+                or len(access_code) > 256
+            ):
+                self.send_json(400, {"error": "Enter a valid owner access code"})
+                return
+            if not access_token_matches(access_code.strip()):
+                self.send_json(403, {"error": "Invalid owner access code"})
+                return
+            cookie_value, expires_at = mint_session()
+            self.send_json(
+                200,
+                {
+                    "authenticated": True,
+                    "expires_at": expires_at,
+                    "ttl_seconds": SESSION_TTL_SECONDS,
+                },
+                extra_headers={
+                    "Set-Cookie": self.session_cookie_header(cookie_value, SESSION_TTL_SECONDS)
+                },
+            )
+            return
         if path not in {"/api/import-share", "/api/chat"}:
             self.send_json(404, {"error": "Not found"})
             return

@@ -8,6 +8,8 @@ export interface Capabilities {
   chat_ready: boolean;
   access_required: boolean;
   import_ready: boolean;
+  authenticated?: boolean;
+  session_ttl_seconds?: number;
 }
 
 export interface ImportJob {

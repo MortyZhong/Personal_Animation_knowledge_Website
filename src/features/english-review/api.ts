@@ -14,10 +14,6 @@ export class ApiError extends Error {
   }
 }
 
-export function authorization(accessCode: string): HeadersInit {
-  return accessCode ? { Authorization: `Bearer ${accessCode}` } : {};
-}
-
 export async function readResponse(
   response: Response,
 ): Promise<Record<string, unknown>> {

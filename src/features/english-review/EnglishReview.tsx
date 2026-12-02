@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Languages, RefreshCw, Sparkles } from "lucide-react";
 import { apiBase, isReviewCard } from "./api";
 import { ReviewChat } from "./ReviewChat";
+import { ReviewOwnerAuth } from "./ReviewOwnerAuth";
 import { ReviewShareImport } from "./ReviewShareImport";
 import type { ReviewCard } from "./types";
 import { useLearningCapabilities } from "./useLearningCapabilities";
@@ -13,9 +14,15 @@ export function EnglishReview() {
   const [error, setError] = useState("");
   const [cardWidths, setCardWidths] = useState<Record<string, number>>({});
   const [selectedCard, setSelectedCard] = useState<ReviewCard | null>(null);
-  const [accessCode, setAccessCode] = useState("");
-  const { capabilities, connectionError, refreshCapabilities } =
+  const { capabilities, connectionError, refreshCapabilities, setAuthenticated } =
     useLearningCapabilities();
+  const isOwnerAuthenticated = Boolean(
+    !capabilities?.access_required || capabilities?.authenticated,
+  );
+  const handleSessionExpired = useCallback(
+    () => setAuthenticated(false),
+    [setAuthenticated],
+  );
   const activeRequest = useRef<AbortController | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -123,12 +130,21 @@ export function EnglishReview() {
               Daily English Review <span>10 CARDS</span>
             </h2>
           </div>
-          <ReviewShareImport
-            capabilities={capabilities}
-            connectionError={connectionError}
-            accessCode={accessCode}
-            onAccessCodeChange={setAccessCode}
-          />
+          <div
+            className={`review-header-actions ${capabilities?.access_required ? "" : "is-share-only"}`}
+          >
+            <ReviewOwnerAuth
+              capabilities={capabilities}
+              onAuthenticatedChange={setAuthenticated}
+              refreshCapabilities={refreshCapabilities}
+            />
+            <ReviewShareImport
+              capabilities={capabilities}
+              connectionError={connectionError}
+              isOwnerAuthenticated={isOwnerAuthenticated}
+              onSessionExpired={handleSessionExpired}
+            />
+          </div>
         </div>
         {cards.length ? (
           <div className="review-grid" aria-label="Expression cards" ref={gridRef}>
@@ -212,7 +228,8 @@ export function EnglishReview() {
       <ReviewChat
         capabilities={capabilities}
         connectionError={connectionError}
-        accessCode={accessCode}
+        isOwnerAuthenticated={isOwnerAuthenticated}
+        onSessionExpired={handleSessionExpired}
         selectedCard={selectedCard}
       />
     </>

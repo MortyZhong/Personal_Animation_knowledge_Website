@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ArrowUp, Bot } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { apiBase, authorization, readResponse } from "./api";
+import { ApiError, apiBase, readResponse } from "./api";
 import type {
   Capabilities,
   ChatMessage,
@@ -37,12 +37,14 @@ const markdownComponents: Components = {
 export function ReviewChat({
   capabilities,
   connectionError,
-  accessCode,
+  isOwnerAuthenticated,
+  onSessionExpired,
   selectedCard,
 }: {
   capabilities: Capabilities | null;
   connectionError: boolean;
-  accessCode: string;
+  isOwnerAuthenticated: boolean;
+  onSessionExpired: () => void;
   selectedCard: ReviewCard | null;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -51,7 +53,7 @@ export function ReviewChat({
   const [error, setError] = useState("");
   const ready = Boolean(
     capabilities?.chat_ready &&
-      (!capabilities.access_required || accessCode.trim()),
+      (!capabilities.access_required || isOwnerAuthenticated),
   );
 
   async function submitMessage(event: FormEvent<HTMLFormElement>) {
@@ -68,10 +70,8 @@ export function ReviewChat({
     try {
       const response = await fetch(`${apiBase}/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...authorization(accessCode),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message,
           history,
@@ -110,6 +110,11 @@ export function ReviewChat({
     } catch (cause) {
       setMessages((current) => current.slice(0, -1));
       setDraft(message);
+      if (cause instanceof ApiError && cause.status === 403) {
+        onSessionExpired();
+        setError("Owner session expired. Verify again in the Owner Access card above.");
+        return;
+      }
       setError(
         cause instanceof Error
           ? cause.message
@@ -137,8 +142,8 @@ export function ReviewChat({
         <span className={`review-chat-state ${ready ? "is-ready" : ""}`}>
           {connectionError
             ? "Learning API unavailable"
-            : capabilities?.access_required && !accessCode.trim()
-              ? "Owner access required"
+            : capabilities?.access_required && !isOwnerAuthenticated
+              ? "Verify Owner Access above"
               : ready
                 ? "Ready"
                 : "Model API key pending"}
@@ -193,8 +198,8 @@ export function ReviewChat({
               ? "The learning API is unavailable."
               : ready
                 ? "Ask a question, or select a card to discuss it."
-                : capabilities?.access_required && !accessCode.trim()
-                  ? "Enter the owner access code beside the review heading to use the assistant."
+                : capabilities?.access_required && !isOwnerAuthenticated
+                  ? "Verify in the Owner Access card above to use the assistant."
                   : "The chat interface is connected to the learning API. Add a model API key on the server to enable replies."}
           </p>
         )}
@@ -213,7 +218,9 @@ export function ReviewChat({
           placeholder={
             ready
               ? "Ask anything…"
-              : "Chat is available after the API key is configured"
+              : capabilities?.access_required && !isOwnerAuthenticated
+                ? "Verify Owner Access above to chat"
+                : "Chat is available after the API key is configured"
           }
           maxLength={2000}
           rows={2}

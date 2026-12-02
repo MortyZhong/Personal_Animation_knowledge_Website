@@ -19,6 +19,7 @@ export function useLearningCapabilities() {
     try {
       const response = await fetch(`${apiBase}/capabilities`, {
         cache: "no-store",
+        credentials: "include",
         signal: controller.signal,
       });
       const data = await readResponse(response);
@@ -45,6 +46,14 @@ export function useLearningCapabilities() {
         activeController.current = null;
       }
     }
+  }, []);
+
+  const setAuthenticated = useCallback((authenticated: boolean) => {
+    activeController.current?.abort();
+    activeController.current = null;
+    setCapabilities((current) =>
+      current ? { ...current, authenticated } : current,
+    );
   }, []);
 
   useEffect(() => {
@@ -98,5 +107,5 @@ export function useLearningCapabilities() {
     };
   }, [needsRecovery, refreshCapabilities]);
 
-  return { capabilities, connectionError, refreshCapabilities };
+  return { capabilities, connectionError, refreshCapabilities, setAuthenticated };
 }

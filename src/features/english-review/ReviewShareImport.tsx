@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowUp, Link2, RefreshCw } from "lucide-react";
-import { ApiError, apiBase, authorization, readResponse } from "./api";
+import { ApiError, apiBase, readResponse } from "./api";
 import type { Capabilities, ImportJob } from "./types";
 
 const MAX_CONSECUTIVE_POLL_ERRORS = 5;
@@ -18,21 +18,18 @@ const IMPORT_STAGE_STATUS: Record<string, string> = {
 export function ReviewShareImport({
   capabilities,
   connectionError,
-  accessCode,
-  onAccessCodeChange,
+  isOwnerAuthenticated,
+  onSessionExpired,
 }: {
   capabilities: Capabilities | null;
   connectionError: boolean;
-  accessCode: string;
-  onAccessCodeChange: (value: string) => void;
+  isOwnerAuthenticated: boolean;
+  onSessionExpired: () => void;
 }) {
   const [shareUrl, setShareUrl] = useState("");
   const [jobId, setJobId] = useState("");
   const [status, setStatus] = useState("");
-  const canImport = Boolean(
-    capabilities?.import_ready &&
-      (!capabilities.access_required || accessCode.trim()),
-  );
+  const canImport = Boolean(capabilities?.import_ready && isOwnerAuthenticated);
 
   useEffect(() => {
     if (!jobId) return;
@@ -49,7 +46,7 @@ export function ReviewShareImport({
       try {
         const response = await fetch(`${apiBase}/import-share/${jobId}`, {
           cache: "no-store",
-          headers: authorization(accessCode),
+          credentials: "include",
           signal: controller.signal,
         });
         const job = (await readResponse(response)) as unknown as ImportJob;
@@ -89,6 +86,7 @@ export function ReviewShareImport({
               "This import job is no longer available (the API may have restarted). Paste the share link to try again.",
             );
           } else if (cause.status === 403) {
+            onSessionExpired();
             setStatus(INVALID_TOKEN_MESSAGE);
           } else {
             setStatus(cause.message || "The import could not be checked.");
@@ -122,7 +120,7 @@ export function ReviewShareImport({
       activeController?.abort();
       window.clearTimeout(timer);
     };
-  }, [jobId, accessCode]);
+  }, [jobId, onSessionExpired]);
 
   async function submitShare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,10 +137,8 @@ export function ReviewShareImport({
       setStatus("Starting import…");
       const response = await fetch(`${apiBase}/import-share`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...authorization(accessCode),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: shareUrl.trim() }),
       });
       const data = await readResponse(response);
@@ -153,6 +149,7 @@ export function ReviewShareImport({
       setStatus(IMPORT_FALLBACK_STATUS);
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
+        onSessionExpired();
         setStatus(INVALID_TOKEN_MESSAGE);
       } else {
         setStatus(
@@ -194,26 +191,12 @@ export function ReviewShareImport({
           {jobId ? "Updating" : "Update"}
         </button>
       </form>
-      {capabilities?.access_required && (
-        <>
-          <label className="sr-only" htmlFor="review-access-code">
-            Owner access code
-          </label>
-          <input
-            id="review-access-code"
-            className="review-access-code"
-            type="password"
-            value={accessCode}
-            onChange={(event) => onAccessCodeChange(event.target.value)}
-            placeholder="Owner access code"
-            autoComplete="off"
-          />
-        </>
-      )}
       <p className="review-share-status" role="status" aria-live="polite">
         {status ||
           (connectionError
             ? "The learning API is unavailable."
+            : capabilities?.access_required && !isOwnerAuthenticated
+              ? "Verify Owner Access in the card on the left to update your history."
             : capabilities && !capabilities.import_ready
               ? "Share imports need an owner-enabled backend."
               : "")}
