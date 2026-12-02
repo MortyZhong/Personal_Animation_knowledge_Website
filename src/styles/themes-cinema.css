@@ -173,62 +173,6 @@ html {
 .topic-card:hover .topic-card-tilt {
   box-shadow: 0 18px 38px #08091238;
 }
-.card-visual {
-  height: 160px;
-  background: var(--card-wash);
-  transform-style: flat;
-}
-.card-visual:before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  background: linear-gradient(180deg, #090a1114 20%, #090a1194 100%);
-  pointer-events: none;
-}
-.card-visual:after {
-  display: none;
-}
-.card-scene {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  user-select: none;
-  pointer-events: none;
-  filter: saturate(1.1) contrast(1.03);
-  transition: transform 0.4s ease, filter 0.4s ease;
-}
-.topic-card:hover .card-scene {
-  transform: scale(1.035);
-  filter: saturate(1.2) contrast(1.05);
-}
-.card-number,
-.card-domain-icon,
-.character-name {
-  z-index: 4;
-}
-.card-number {
-  color: white;
-  text-shadow: 0 1px 8px #000;
-}
-.character-name {
-  color: #4e4561;
-  transform: none;
-  background: #ffffffe6;
-}
-.card-domain-icon {
-  transform: none;
-}
-.visual-spark,
-.visual-symbol {
-  display: none;
-}
-.card-content {
-  transform: none;
-}
 .detail-banner {
   height: 120px;
   isolation: isolate;
@@ -256,9 +200,6 @@ html {
 @media (max-width: 1200px) {
   .overview-cinema {
     margin: -24px -25px 0;
-  }
-  .card-visual {
-    height: 150px;
   }
 }
 @media (max-width: 980px) {
@@ -318,12 +259,6 @@ html {
   .domain-hero .hero-copy {
     width: 82%;
     background: none;
-  }
-  .card-visual {
-    height: 205px;
-  }
-  .card-scene {
-    object-position: center;
   }
 }
 

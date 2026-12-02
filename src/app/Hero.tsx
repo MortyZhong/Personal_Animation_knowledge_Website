@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { ArrowDown, GitBranch, Volume2, VolumeX } from "lucide-react";
-import { knowledge, topicCount } from "../data";
+import { topicCount } from "../data";
 import type { ThemeConfig } from "../config/themes";
 import type { KnowledgeNode } from "../types/knowledge";
 import { flatten } from "../utils/knowledge";
@@ -97,14 +97,12 @@ export function Hero({
       <span className="hero-orbit" />
       <span className="hero-star star-one">✦</span>
       <div className="hero-copy">
-        <div className="hero-kicker">
-          <span />
-          {isReview
-            ? "DAILY ENGLISH PRACTICE"
-            : domain
-              ? `CHAPTER ${String(knowledge.indexOf(domain) + 1).padStart(2, "0")} · ${theme.name.toUpperCase()}`
-              : "YOUR LEARNING JOURNEY"}
-        </div>
+        {(!domain || isReview) && (
+          <div className="hero-kicker">
+            <span />
+            {isReview ? "DAILY ENGLISH PRACTICE" : "YOUR LEARNING JOURNEY"}
+          </div>
+        )}
         <h1>
           {isReview ? (
             <>

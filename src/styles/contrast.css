@@ -107,7 +107,7 @@ footer,
   font-size: calc(10px + var(--main-font-increase, 0px));
 }
 .card-title h3 {
-  font-size: calc(14px + var(--main-font-increase, 0px));
+  font-size: calc(18px + var(--main-font-increase, 0px));
 }
 .card-meta {
   flex-wrap: wrap;
@@ -141,9 +141,19 @@ footer,
 .tree-node .node-icon {
   padding: 4px;
 }
+@media (max-width: 1200px) {
+  .card-title h3 {
+    font-size: calc(16px + var(--main-font-increase, 0px));
+  }
+}
+@media (max-width: 980px) {
+  .card-title h3 {
+    font-size: calc(15px + var(--main-font-increase, 0px));
+  }
+}
 @media (max-width: 590px) {
   .card-title h3 {
-    font-size: calc(12px + var(--main-font-increase, 0px));
+    font-size: calc(16px + var(--main-font-increase, 0px));
   }
   .hero p {
     font-size: calc(11px + var(--main-font-increase, 0px));

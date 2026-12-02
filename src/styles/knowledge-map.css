@@ -1,7 +1,7 @@
 .topic-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 17px;
+  gap: 28px 26px;
 }
 .topic-card {
   background: transparent;
@@ -31,114 +31,63 @@
   box-shadow: 0 20px 42px #08091233;
 }
 .card-visual {
-  height: 168px;
-  background:
-    radial-gradient(circle at var(--pointer-x) var(--pointer-y), #ffffffd9 0, transparent 38%),
-    var(--card-wash);
+  min-height: 44px;
+  padding: 7px 13px;
+  background: linear-gradient(90deg, var(--card-wash), #ffffff 82%);
   color: var(--card-accent);
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  transform-style: preserve-3d;
+  gap: 8px;
 }
-.card-visual:after {
+.card-visual:before {
   content: "";
   position: absolute;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
-  background: linear-gradient(112deg, transparent 22%, #ffffff5c 45%, transparent 65%);
-  mix-blend-mode: screen;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--card-accent);
 }
 .card-number {
-  position: absolute;
-  left: 13px;
-  top: 13px;
-  font-size: calc(7px + var(--main-font-increase, 0px));
-  letter-spacing: 1.3px;
-  opacity: 0.75;
+  font-size: calc(9px + var(--main-font-increase, 0px));
+  font-weight: 650;
+  letter-spacing: 1.1px;
+  color: var(--card-accent);
 }
 .card-domain-icon {
-  position: absolute;
-  z-index: 6;
-  right: 12px;
-  bottom: 11px;
+  flex: none;
   width: 30px;
   height: 30px;
-  border: 1px solid #ffffffa8;
-  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--card-accent) 24%, white);
+  border-radius: 8px;
   display: grid;
   place-items: center;
   color: var(--card-accent);
-  background: #ffffffbd;
-  box-shadow: 0 6px 16px #2620341a;
-  backdrop-filter: blur(8px);
-  transform: translateZ(66px);
+  background: #ffffffd9;
 }
-.character-name {
-  position: absolute;
-  z-index: 6;
-  left: 12px;
-  bottom: 12px;
-  padding: 5px 8px;
-  border: 1px solid #ffffff8c;
-  border-radius: 6px;
-  background: #ffffffad;
+.card-open-arrow {
+  flex: none;
+  margin-left: auto;
   color: var(--card-accent);
-  font: italic calc(10px + var(--main-font-increase, 0px)) Georgia, serif;
-  letter-spacing: 0.2px;
-  box-shadow: 0 5px 16px #17131f14;
-  backdrop-filter: blur(7px);
-  transform: translateZ(58px);
-}
-.visual-spark {
-  position: absolute;
-  right: 22px;
-  top: 26px;
-  font-size: calc(16px + var(--main-font-increase, 0px));
-  opacity: 0.5;
-}
-.visual-symbol {
-  position: absolute;
-  left: 26px;
-  bottom: 20px;
-  font-size: calc(17px + var(--main-font-increase, 0px));
-  opacity: 0.5;
-}
-.visual-hpc {
-  background-image:
-    linear-gradient(#7894aa0c 1px, transparent 1px),
-    linear-gradient(90deg, #7894aa0c 1px, transparent 1px);
-  background-size: 15px 15px;
 }
 .card-content {
-  padding: 15px 13px 12px;
+  padding: 10px 13px 10px;
   position: relative;
-  z-index: 7;
-  background: #fffffff2;
-  transform: translateZ(18px);
+  background: #ffffff;
 }
 .card-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 3px;
+  display: block;
 }
 .card-title h3 {
-  font-size: calc(12px + var(--main-font-increase, 0px));
-  font-weight: 650;
-  letter-spacing: -0.2px;
-}
-.card-title > svg {
-  color: #a9a8b5;
-  width: 14px;
+  font-size: calc(18px + var(--main-font-increase, 0px));
+  font-weight: 700;
+  letter-spacing: -0.45px;
+  line-height: 1.2;
+  color: #1e2235;
 }
 .card-content p {
   font-size: calc(8px + var(--main-font-increase, 0px));
   color: #9494a3;
-  margin-top: 6px;
+  margin-top: 4px;
   overflow-wrap: anywhere;
 }
 .card-meta {
@@ -147,7 +96,7 @@
   justify-content: space-between;
   gap: 2px;
   font-size: calc(7px + var(--main-font-increase, 0px));
-  margin-top: 21px;
+  margin-top: 10px;
   color: #9e9caa;
 }
 .card-meta > span {
@@ -168,7 +117,7 @@
   height: 3px;
   border-radius: 3px;
   background: #f0eef5;
-  margin-top: 10px;
+  margin-top: 8px;
   overflow: hidden;
 }
 .progress-track > span {

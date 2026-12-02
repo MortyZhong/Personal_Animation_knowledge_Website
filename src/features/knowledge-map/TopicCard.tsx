@@ -40,42 +40,21 @@ export function TopicCard({
       onClick={() => onSelect(node.id)}
       onMouseEnter={() => onPrefetch?.(node.id)}
       onFocus={() => onPrefetch?.(node.id)}
-      aria-label={`Explore ${node.title}${theme.characterName ? ` with ${theme.characterName}` : ""}`}
+      aria-label={`Explore ${node.title}`}
     >
       <div className="topic-card-tilt">
-        <div className={`card-visual visual-${node.id}`}>
+        <div className="card-visual">
+          <span className="card-domain-icon" aria-hidden="true">
+            <Icon name={node.icon} size={18} />
+          </span>
           <span className="card-number">
             {String(index + 1).padStart(2, "0")} / EXPLORE
           </span>
-          {theme.background && (
-            <img
-              className="card-scene"
-              src={theme.background}
-              alt=""
-              aria-hidden="true"
-              draggable={false}
-            />
-          )}
-          <span className="card-domain-icon">
-            <Icon name={node.icon} size={15} />
-          </span>
-          {isReview && (
-            <span className="review-visual-icon" aria-hidden="true">
-              <Languages size={56} strokeWidth={1.2} />
-            </span>
-          )}
-          {theme.characterName && (
-            <span className="character-name">{theme.characterName}</span>
-          )}
-          <span className="visual-spark">✦</span>
-          <span className="visual-symbol">
-            {node.id === "haskell" ? "λ" : node.id === "ml" ? "✧" : "+"}
-          </span>
+          <ArrowUpRight className="card-open-arrow" size={18} aria-hidden="true" />
         </div>
         <div className="card-content">
           <div className="card-title">
             <h3>{node.title}</h3>
-            <ArrowUpRight size={18} />
           </div>
           <p>{node.subtitle}</p>
           <div className="card-meta">

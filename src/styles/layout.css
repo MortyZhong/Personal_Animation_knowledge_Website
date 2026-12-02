@@ -245,38 +245,44 @@
 }
 .search-wrap {
   margin-left: auto;
-  width: 274px;
+  width: 320px;
   position: relative;
   display: flex;
   align-items: center;
   gap: 9px;
-  border: 1px solid #e7e9f0;
-  border-radius: 7px;
-  padding: 9px 11px;
-  background: #fbfbfd;
-  color: #9a9cad;
+  border: 1.5px solid #c5cbdd;
+  border-radius: 9px;
+  padding: 10px 14px;
+  background: #ffffff;
+  color: #626b83;
+  box-shadow: 0 4px 14px #14172a1c, 0 1px 2px #14172a10;
   z-index: 40;
+}
+.search-wrap:focus-within {
+  border-color: #7770a4;
+  box-shadow: 0 0 0 3px #7770a433, 0 5px 16px #14172a24;
 }
 .search-wrap input {
   font: inherit;
-  font-size: calc(10px + var(--main-font-increase, 0px));
+  font-size: 14px;
   width: 100%;
   min-width: 0;
   background: transparent;
   border: 0;
-  color: #50536a;
+  outline: 0;
+  color: #2d3448;
 }
 .search-wrap input::placeholder {
   color: #9498a7;
 }
 .search-wrap kbd {
   font-family: inherit;
-  font-size: calc(9px + var(--main-font-increase, 0px));
+  font-size: 11px;
   white-space: nowrap;
   border: 1px solid #e3e4ed;
   border-radius: 3px;
   padding: 1px 4px;
-  color: #a4a2b1;
+  color: #5f6173;
 }
 .topbar-spark {
   font-size: calc(25px + var(--main-font-increase, 0px));
@@ -549,8 +555,9 @@ footer i {
 
 .search-results {
   position: absolute;
-  top: 43px;
+  top: calc(100% + 8px);
   right: 0;
+  z-index: 50;
   width: 360px;
   max-width: calc(100vw - 32px);
   max-height: 360px;
@@ -581,7 +588,7 @@ footer i {
 }
 .search-results button > span {
   flex: 1;
-  font-size: calc(11px + var(--main-font-increase, 0px));
+  font-size: 13px;
 }
 .search-results small {
   display: block;

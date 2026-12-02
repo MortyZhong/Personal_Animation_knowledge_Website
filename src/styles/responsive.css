@@ -20,14 +20,11 @@
     grid-template-columns: minmax(0, 1fr) 320px;
     gap: 30px;
   }
-  .card-visual {
-    height: 184px;
-  }
   .card-content {
-    padding: 18px;
+    padding: 11px 14px 11px;
   }
   .card-title h3 {
-    font-size: calc(14px + var(--main-font-increase, 0px));
+    font-size: calc(18px + var(--main-font-increase, 0px));
   }
   .card-content p {
     font-size: calc(10px + var(--main-font-increase, 0px));
@@ -63,7 +60,7 @@
   }
   .topic-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 15px;
+    gap: 24px 22px;
   }
   .hero-copy {
     padding-left: 28px;
@@ -71,11 +68,8 @@
   .hero h1 {
     font-size: calc(39px + var(--main-font-increase, 0px));
   }
-  .card-visual {
-    height: 164px;
-  }
   .card-title h3 {
-    font-size: calc(12px + var(--main-font-increase, 0px));
+    font-size: calc(16px + var(--main-font-increase, 0px));
   }
   .card-content p {
     font-size: calc(9px + var(--main-font-increase, 0px));
@@ -127,6 +121,9 @@
     grid-template-columns: minmax(0, 1fr) 235px;
     gap: 16px;
   }
+  .topic-grid {
+    gap: 22px 20px;
+  }
   main {
     padding: 20px 20px 0;
   }
@@ -138,7 +135,7 @@
     gap: 7px;
   }
   .search-wrap {
-    width: 210px;
+    width: 260px;
   }
   .hero {
     min-height: 270px;
@@ -171,21 +168,21 @@
     display: none;
   }
   .card-title h3 {
-    font-size: calc(11px + var(--main-font-increase, 0px));
+    font-size: calc(15px + var(--main-font-increase, 0px));
   }
   .card-content {
-    padding: 12px 10px;
+    padding: 10px 11px;
   }
   .card-content p {
     font-size: calc(8px + var(--main-font-increase, 0px));
     white-space: normal;
-    min-height: 24px;
+    min-height: 20px;
     line-height: 1.6;
   }
   .card-meta {
     font-size: calc(7px + var(--main-font-increase, 0px));
     flex-wrap: wrap;
-    margin-top: 12px;
+    margin-top: 10px;
     gap: 6px;
   }
   .panel-heading {
@@ -316,7 +313,7 @@
     max-width: 260px;
   }
   .topic-grid {
-    gap: 12px;
+    gap: 22px 20px;
   }
   .card-number {
     font-size: calc(6px + var(--main-font-increase, 0px));
@@ -329,7 +326,7 @@
     width: 155px;
   }
   .card-title h3 {
-    font-size: calc(11px + var(--main-font-increase, 0px));
+    font-size: calc(15px + var(--main-font-increase, 0px));
   }
   .sidebar-bottom {
     padding-top: 15px;
@@ -350,11 +347,11 @@
     gap: 8px;
   }
   .search-wrap {
-    width: 190px;
-    padding: 8px;
+    width: clamp(145px, 42vw, 190px);
+    padding: 8px 10px;
   }
   .search-wrap input {
-    font-size: calc(9px + var(--main-font-increase, 0px));
+    font-size: 13px;
   }
   .search-wrap kbd {
     display: none;
@@ -421,16 +418,13 @@
     display: flex;
   }
   .topic-grid {
-    gap: 14px;
-  }
-  .card-visual {
-    height: 154px;
+    gap: 18px;
   }
   .card-content {
-    padding: 14px 12px;
+    padding: 10px 12px;
   }
   .card-title h3 {
-    font-size: calc(12px + var(--main-font-increase, 0px));
+    font-size: calc(16px + var(--main-font-increase, 0px));
   }
   .card-content p {
     font-size: calc(9px + var(--main-font-increase, 0px));
@@ -438,7 +432,7 @@
   }
   .card-meta {
     font-size: calc(7px + var(--main-font-increase, 0px));
-    margin-top: 17px;
+    margin-top: 10px;
   }
   .card-number {
     font-size: calc(7px + var(--main-font-increase, 0px));
@@ -558,14 +552,11 @@
   .topic-grid {
     grid-template-columns: 1fr;
   }
-  .card-visual {
-    height: 205px;
-  }
   .card-content {
-    padding: 16px 15px 14px;
+    padding: 11px 13px 11px;
   }
   .card-title h3 {
-    font-size: calc(14px + var(--main-font-increase, 0px));
+    font-size: calc(16px + var(--main-font-increase, 0px));
   }
   .card-content p,
   .card-meta {

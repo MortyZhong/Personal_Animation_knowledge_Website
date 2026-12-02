@@ -62,7 +62,7 @@ export function Topbar({
         </span>
       </div>
       <div className="search-wrap">
-        <Search size={16} />
+        <Search size={18} aria-hidden="true" />
         <input
           ref={searchRef}
           type="search"
