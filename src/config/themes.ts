@@ -27,6 +27,8 @@ export const themes: Record<string, ThemeConfig> = {
     accent: "#705a98",
     wash: "#f2ecfa",
     label: "Practice one answer at a time.",
+    background: asset("scenes/dark-psychology-2d.jpg"),
+    backgroundPosition: "center 39%",
   },
   aws: {
     name: "Bocchi the Rock!",

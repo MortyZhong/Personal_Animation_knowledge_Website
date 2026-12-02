@@ -159,6 +159,15 @@ html {
 .domain-hero .hero-bottom {
   color: color-mix(in srgb, var(--accent) 62%, #4a4653);
 }
+.behavior-hero {
+  background: #000000;
+}
+.behavior-hero .domain-scene-background {
+  width: 80%;
+  left: 10%;
+  right: auto;
+  object-fit: cover;
+}
 
 .topic-card {
   perspective: none;
@@ -259,6 +268,16 @@ html {
   .domain-hero .hero-copy {
     width: 82%;
     background: none;
+  }
+  .behavior-hero {
+    background: #100d17;
+  }
+  .behavior-hero .domain-scene-background {
+    width: 100%;
+    left: 0;
+    right: auto;
+    object-fit: contain;
+    object-position: center !important;
   }
 }
 

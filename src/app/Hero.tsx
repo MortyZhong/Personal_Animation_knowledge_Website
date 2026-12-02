@@ -83,7 +83,9 @@ export function Hero({
   }
 
   return (
-    <section className={`hero ${domain ? "domain-hero" : ""}`}>
+    <section
+      className={`hero${domain ? " domain-hero" : ""}${domain?.id === "behavior" ? " behavior-hero" : ""}`}
+    >
       {domain && theme.background && (
         <img
           className="domain-scene-background"
