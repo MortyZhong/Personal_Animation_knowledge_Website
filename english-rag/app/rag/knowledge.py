@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import threading
 import unicodedata
 import uuid
 from dataclasses import dataclass
@@ -19,6 +20,8 @@ MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 MIN_SIMILARITY = 0.93
 MIN_TEXT_OVERLAP = 0.35
 ITEM_NAMESPACE = uuid.UUID("4c2a9c89-4785-4f6f-a4b0-bcb3c7d0044f")
+_MODEL_LOCK = threading.Lock()
+_EMBEDDING_MODEL = None
 NEGATION = re.compile(
     r"不|没|無|无|非|别|勿|不能|不会|不想|\b(?:not|no|never|without|cannot|can't|don't|won't)\b",
     re.I,
@@ -111,16 +114,32 @@ def compatible(a: str, b: str) -> bool:
     return True
 
 
-def embed(questions: list[str]):
-    os.environ.setdefault("HF_HOME", str(RUNTIME_DIR / "hf-cache"))
-    import numpy as np
-    from fastembed import TextEmbedding
+def get_embedding_model():
+    global _EMBEDDING_MODEL
+    if _EMBEDDING_MODEL is None:
+        with _MODEL_LOCK:
+            if _EMBEDDING_MODEL is None:
+                os.environ.setdefault("HF_HOME", str(RUNTIME_DIR / "hf-cache"))
+                from fastembed import TextEmbedding
 
-    model = TextEmbedding(
-        model_name=MODEL_NAME,
-        cache_dir=str(RUNTIME_DIR / "model-cache"),
-        threads=4,
-    )
+                _EMBEDDING_MODEL = TextEmbedding(
+                    model_name=MODEL_NAME,
+                    cache_dir=str(RUNTIME_DIR / "model-cache"),
+                    threads=4,
+                )
+    return _EMBEDDING_MODEL
+
+
+def warm_embedding_model() -> None:
+    get_embedding_model()
+
+
+def embed(questions: list[str]):
+    import numpy as np
+
+    if not questions:
+        return np.empty((0, 384), dtype=np.float32)
+    model = get_embedding_model()
     vectors = np.asarray(list(model.embed(questions, batch_size=32)), dtype=np.float32)
     if len(vectors):
         vectors /= np.linalg.norm(vectors, axis=1)[:, None]
@@ -259,6 +278,193 @@ def refresh_knowledge(db) -> dict[str, int]:
         "items": len(items),
         "exact": exact_count,
         "semantic": semantic_count,
+    }
+
+
+def refresh_knowledge_incremental(
+    db, conversation_ids: set[uuid.UUID] | None = None
+) -> dict:
+    """Add newly paired sources without rebuilding stable derived knowledge."""
+    import numpy as np
+    from psycopg.rows import dict_row
+
+    def full_rebuild() -> dict:
+        return {
+            **refresh_knowledge(db),
+            "full_rebuild": True,
+            "new_sources": [],
+            "question_vectors": {},
+        }
+
+    def counts() -> dict[str, int]:
+        with db.cursor() as cursor:
+            cursor.execute("""SELECT (SELECT count(*) FROM knowledge_sources),
+                                     (SELECT count(*) FROM knowledge_items),
+                                     (SELECT count(*) FROM knowledge_sources
+                                      WHERE match_kind = 'exact'),
+                                     (SELECT count(*) FROM knowledge_sources
+                                      WHERE match_kind = 'semantic')""")
+            pairs, items, exact, semantic = cursor.fetchone()
+        return {"pairs": pairs, "items": items, "exact": exact, "semantic": semantic}
+
+    with db.cursor(row_factory=dict_row) as cursor:
+        cursor.execute("""SELECT item_id, normalized_question, embedding_model, embedding
+                          FROM knowledge_items ORDER BY item_id""")
+        existing_items = cursor.fetchall()
+        if not existing_items or any(
+            item["embedding_model"] != MODEL_NAME for item in existing_items
+        ):
+            return full_rebuild()
+
+        if conversation_ids is None:
+            cursor.execute("""SELECT conversation_id, message_id, position, role, channel,
+                                     recipient, created_at, text
+                              FROM messages ORDER BY conversation_id, position""")
+            message_rows = cursor.fetchall()
+            cursor.execute("""SELECT conversation_id, user_message_id,
+                                     assistant_message_id
+                              FROM knowledge_sources""")
+        else:
+            identifiers = list(conversation_ids)
+            cursor.execute("""SELECT conversation_id, message_id, position, role, channel,
+                                     recipient, created_at, text
+                              FROM messages WHERE conversation_id = ANY(%s::uuid[])
+                              ORDER BY conversation_id, position""", (identifiers,))
+            message_rows = cursor.fetchall()
+            cursor.execute("""SELECT conversation_id, user_message_id,
+                                     assistant_message_id
+                              FROM knowledge_sources
+                              WHERE conversation_id = ANY(%s::uuid[])""", (identifiers,))
+        existing_sources = {
+            (row["conversation_id"], row["user_message_id"]):
+                row["assistant_message_id"]
+            for row in cursor.fetchall()
+        }
+
+    pairs = extract_pairs(message_rows)
+    current_pairs = {
+        (pair.conversation_id, pair.user_message_id): pair for pair in pairs
+    }
+    if any(
+        key not in current_pairs or current_pairs[key].assistant_message_id != assistant_id
+        for key, assistant_id in existing_sources.items()
+    ):
+        return full_rebuild()
+
+    new_pairs = [
+        pair for pair in pairs
+        if (pair.conversation_id, pair.user_message_id) not in existing_sources
+    ]
+    if not new_pairs:
+        return {
+            **counts(), "full_rebuild": False,
+            "new_sources": [], "question_vectors": {},
+        }
+
+    by_question: dict[str, list[Pair]] = {}
+    for pair in new_pairs:
+        by_question.setdefault(normalized_question(pair.question), []).append(pair)
+    for occurrences in by_question.values():
+        occurrences.sort(key=lambda pair: (
+            str(pair.created_at or ""), str(pair.conversation_id), pair.user_position
+        ))
+    keys = sorted(by_question, key=lambda key: (
+        str(by_question[key][0].created_at or ""),
+        str(by_question[key][0].conversation_id),
+        by_question[key][0].user_position,
+        key,
+    ))
+    vectors = embed(keys)
+    loaded_vectors = np.asarray(
+        [item["embedding"] for item in existing_items], dtype=np.float32
+    )
+    exact_items = {
+        item["normalized_question"]: item["item_id"] for item in existing_items
+    }
+    new_items: list[tuple] = []
+    new_canonicals: list[tuple[uuid.UUID, str, np.ndarray]] = []
+    source_rows: list[tuple] = []
+    new_sources: list[dict] = []
+    question_vectors: dict[tuple[uuid.UUID, uuid.UUID], np.ndarray] = {}
+    deltas: dict[uuid.UUID, int] = {}
+
+    for key, vector in zip(keys, vectors):
+        occurrences = by_question[key]
+        item_id = exact_items.get(key)
+        match_kind = "exact" if item_id is not None else "canonical"
+        similarity = 1.0
+        if item_id is None:
+            candidates = []
+            scores = loaded_vectors @ vector
+            for index in np.flatnonzero(scores >= MIN_SIMILARITY):
+                item = existing_items[int(index)]
+                candidates.append((
+                    float(scores[index]), item["item_id"],
+                    item["normalized_question"],
+                ))
+            for candidate_id, candidate_key, candidate_vector in new_canonicals:
+                score = float(candidate_vector @ vector)
+                if score >= MIN_SIMILARITY:
+                    candidates.append((score, candidate_id, candidate_key))
+            for score, candidate_id, candidate_key in sorted(candidates, reverse=True):
+                if compatible(key, candidate_key):
+                    item_id = candidate_id
+                    match_kind = "semantic"
+                    similarity = min(1.0, score)
+                    break
+        if item_id is None:
+            canonical = occurrences[0]
+            item_id = uuid.uuid5(
+                ITEM_NAMESPACE, f"{canonical.conversation_id}:{canonical.user_message_id}"
+            )
+            new_items.append((
+                item_id, canonical.question, canonical.answer, key, MODEL_NAME,
+                vector.tolist(), len(occurrences),
+            ))
+            new_canonicals.append((item_id, key, vector))
+            exact_items[key] = item_id
+        else:
+            deltas[item_id] = deltas.get(item_id, 0) + len(occurrences)
+
+        for index, pair in enumerate(occurrences):
+            kind = "exact" if match_kind == "canonical" and index else match_kind
+            score = 1.0 if kind != "semantic" else similarity
+            source_rows.append((
+                pair.conversation_id, pair.user_message_id, pair.assistant_message_id,
+                item_id, pair.user_position, pair.assistant_position,
+                pair.question, pair.answer, kind, score,
+            ))
+            new_sources.append({
+                "conversation_id": pair.conversation_id,
+                "user_message_id": pair.user_message_id,
+                "question": pair.question,
+                "answer": pair.answer,
+            })
+            question_vectors[(pair.conversation_id, pair.user_message_id)] = vector
+
+    with db.cursor() as cursor:
+        cursor.executemany(
+            """INSERT INTO knowledge_items
+               (item_id, question, answer, normalized_question, embedding_model, embedding, source_count)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)""", new_items,
+        )
+        cursor.executemany(
+            """UPDATE knowledge_items
+               SET source_count = source_count + %s, refreshed_at = now()
+               WHERE item_id = %s""",
+            [(delta, item_id) for item_id, delta in deltas.items()],
+        )
+        cursor.executemany(
+            """INSERT INTO knowledge_sources
+               (conversation_id, user_message_id, assistant_message_id, item_id,
+                user_position, assistant_position, question, answer, match_kind, similarity)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""", source_rows,
+        )
+    return {
+        **counts(),
+        "full_rebuild": False,
+        "new_sources": new_sources,
+        "question_vectors": question_vectors,
     }
 
 

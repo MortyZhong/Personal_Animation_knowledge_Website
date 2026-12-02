@@ -95,10 +95,13 @@ def english_from_answer(answer: str) -> str | None:
     return None
 
 
-def prepare_cards(db) -> tuple[list[tuple], dict[str, int]]:
-    rows = db.execute("""SELECT conversation_id, user_message_id, question, answer
-                         FROM knowledge_sources
-                         ORDER BY conversation_id, user_position""").fetchall()
+def prepare_cards(
+    db, *, rows: list[tuple] | None = None, question_vectors: dict | None = None
+) -> tuple[list[tuple], dict[str, int]]:
+    if rows is None:
+        rows = db.execute("""SELECT conversation_id, user_message_id, question, answer
+                             FROM knowledge_sources
+                             ORDER BY conversation_id, user_position""").fetchall()
     candidates = []
     for conversation_id, user_message_id, question, answer in rows:
         if len(WORD.findall(question)) > MAX_CARD_WORDS:
@@ -122,13 +125,36 @@ def prepare_cards(db) -> tuple[list[tuple], dict[str, int]]:
             )
     selected = {}
     if candidates:
-        vectors = embed(
-            [candidate[2] for candidate in candidates]
-            + [candidate[3] for candidate in candidates]
-        )
-        scores = np.sum(
-            vectors[: len(candidates)] * vectors[len(candidates) :], axis=1
-        )
+        if question_vectors is None:
+            vectors = embed(
+                [candidate[2] for candidate in candidates]
+                + [candidate[3] for candidate in candidates]
+            )
+            question_embeddings = vectors[: len(candidates)]
+            english_embeddings = vectors[len(candidates) :]
+        else:
+            missing = [
+                candidate for candidate in candidates
+                if (candidate[0], candidate[1]) not in question_vectors
+            ]
+            vectors = embed(
+                [candidate[2] for candidate in missing]
+                + [candidate[3] for candidate in candidates]
+            )
+            missing_vectors = {
+                (candidate[0], candidate[1]): vector
+                for candidate, vector in zip(missing, vectors[: len(missing)])
+            }
+            available_vectors = {**missing_vectors, **question_vectors}
+            question_embeddings = np.asarray(
+                [
+                    available_vectors[(candidate[0], candidate[1])]
+                    for candidate in candidates
+                ],
+                dtype=np.float32,
+            )
+            english_embeddings = vectors[len(missing) :]
+        scores = np.sum(question_embeddings * english_embeddings, axis=1)
         for candidate, score in zip(candidates, scores):
             conversation_id, user_message_id, question, english, cued = candidate
             if score >= (MIN_CUED_SIMILARITY if cued else MIN_SIMILARITY):
@@ -198,6 +224,44 @@ def refresh_review_cards(db, *, dry_run: bool = False) -> dict[str, int]:
                DO UPDATE SET chinese = EXCLUDED.chinese, english = EXCLUDED.english""",
             cards,
         )
+    return counts
+
+
+def refresh_review_cards_incremental(
+    db, new_sources: list[dict], question_vectors: dict | None = None
+) -> dict[str, int]:
+    """Upsert cards from new Q&A sources while retaining existing cards."""
+    with db.cursor() as cursor:
+        cursor.execute("SELECT to_regclass('public.review_cards')")
+        if cursor.fetchone()[0] is None:
+            return refresh_review_cards(db)
+        if not new_sources:
+            cursor.execute("SELECT count(*) FROM review_cards")
+            return {
+                "sources": 0, "candidates": 0, "automatic": 0,
+                "curated": 0, "upserted": 0, "selected": cursor.fetchone()[0],
+            }
+
+    rows = [
+        (
+            source["conversation_id"], source["user_message_id"],
+            source["question"], source["answer"],
+        )
+        for source in new_sources
+    ]
+    cards, counts = prepare_cards(db, rows=rows, question_vectors=question_vectors)
+    with db.cursor() as cursor:
+        cursor.executemany(
+            """INSERT INTO review_cards
+               (source_conversation_id, source_user_message_id, chinese, english)
+               VALUES (%s, %s, %s, %s)
+               ON CONFLICT (source_conversation_id, source_user_message_id)
+               DO UPDATE SET chinese = EXCLUDED.chinese, english = EXCLUDED.english""",
+            cards,
+        )
+        cursor.execute("SELECT count(*) FROM review_cards")
+        counts["selected"] = cursor.fetchone()[0]
+    counts["upserted"] = len(cards)
     return counts
 
 

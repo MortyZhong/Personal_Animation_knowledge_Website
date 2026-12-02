@@ -12,6 +12,7 @@ export interface Capabilities {
 
 export interface ImportJob {
   state: "running" | "complete" | "failed";
+  stage?: string;
   messages_in_share?: number;
   already_stored?: number;
   new_messages?: number;

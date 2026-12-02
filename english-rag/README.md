@@ -49,7 +49,7 @@ docker compose -f english-rag/compose.yaml start
 
 ## Import and search
 
-The Git-ignored `.env` stores the default share URL and database host. `db_password.txt` stores the database password. The importer reads a public share in `linear_conversation` order and uses each message UUID to identify records already present anywhere in the database. It must read the full share to find the difference, but inserts only unseen messages. Existing messages retain the content and share URL from their first import. The database itself tracks progress, so no message count needs to be maintained in this file or the skill. The importer runs `migrations/001_initial_schema.sql` only when a required table or view is missing. Restarting Docker does not require schema initialization because the named volume retains the database. Apply future structural schema changes through an explicit migration. The knowledge layer is rebuilt only when messages are inserted or legacy duplicates are removed. Repeating a share import should report zero newly imported messages.
+The Git-ignored `.env` stores the default share URL and database host. `db_password.txt` stores the database password. The importer reads a public share in `linear_conversation` order and uses each message UUID to identify records already present anywhere in the database. It must read the full share to find the difference, but inserts only unseen messages. Existing messages retain the content and share URL from their first import. The database itself tracks progress, so no message count needs to be maintained in this file or the skill. The importer runs `migrations/001_initial_schema.sql` only when a required table or view is missing. Restarting Docker does not require schema initialization because the named volume retains the database. Apply future structural schema changes through an explicit migration. New messages update knowledge sources and review cards incrementally. An empty knowledge layer, an embedding-model change, changed source pairing, or legacy duplicate cleanup triggers a safe full rebuild. Repeating a share import should report zero newly imported messages.
 
 ```bash
 PYTHONPATH=english-rag english-rag/.venv/bin/python -m app.rag.ingest
@@ -67,6 +67,8 @@ To rebuild the knowledge layer or search locally without saving output files:
 PYTHONPATH=english-rag english-rag/.venv/bin/python -m app.rag.knowledge
 PYTHONPATH=english-rag english-rag/.venv/bin/python -m app.rag.search 'badminton racket stringing' --limit 3
 ```
+
+The review API warms the embedding model in a background thread at startup, so API startup does not wait for model loading. A manual full rebuild runs `PYTHONPATH=english-rag english-rag/.venv/bin/python -m app.rag.knowledge` followed by `PYTHONPATH=english-rag english-rag/.venv/bin/python -m app.rag.review_cards` from the project root.
 
 The vectors and question-and-answer entries in `rag_documents` support both the MCP server and the website assistant. GitHub Pages cannot connect directly to a local Docker container; the browser calls the separate learning API.
 

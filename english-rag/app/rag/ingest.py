@@ -16,14 +16,16 @@ import argparse
 import json
 import os
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 from urllib.parse import urlparse
 
 from app.config import DB_NAME, RUNTIME_DIR, database_connection, local_setting
 from app.db import initialize_schema_if_missing
-from app.rag.knowledge import refresh_knowledge
-from app.rag.review_cards import refresh_review_cards
+from app.rag.knowledge import refresh_knowledge, refresh_knowledge_incremental
+from app.rag.review_cards import refresh_review_cards, refresh_review_cards_incremental
 
 
 def share_id_from_url(url: str) -> str:
@@ -81,6 +83,14 @@ def fetch_share(url: str, timeout_ms: int, headed: bool) -> dict:
         browser = playwright.chromium.launch(headless=not headed)
         try:
             page = browser.new_page()
+
+            def route_request(route) -> None:
+                if route.request.resource_type in {"image", "media", "font", "stylesheet"}:
+                    route.abort()
+                else:
+                    route.continue_()
+
+            page.route("**/*", route_request)
             response = page.goto(
                 url, wait_until="domcontentloaded", timeout=timeout_ms
             )
@@ -183,7 +193,8 @@ def knowledge_counts(cursor) -> dict[str, int]:
 
 
 def write_postgres(
-    data: dict, records: list[dict], url: str
+    data: dict, records: list[dict], url: str, *,
+    on_stage: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
     try:
         import psycopg
@@ -290,9 +301,27 @@ def write_postgres(
                     for row in new_records
                 ],
             )
-        if new_records or duplicates_removed:
+        if duplicates_removed > 0:
+            if on_stage:
+                on_stage("updating_knowledge")
             knowledge = refresh_knowledge(db)
+            if on_stage:
+                on_stage("updating_cards")
             refresh_review_cards(db)
+        elif new_records:
+            if on_stage:
+                on_stage("updating_knowledge")
+            knowledge = refresh_knowledge_incremental(
+                db, {uuid.UUID(data["conversation_id"])}
+            )
+            if on_stage:
+                on_stage("updating_cards")
+            if knowledge["full_rebuild"]:
+                refresh_review_cards(db)
+            else:
+                refresh_review_cards_incremental(
+                    db, knowledge["new_sources"], knowledge["question_vectors"]
+                )
         else:
             with db.cursor() as cursor:
                 knowledge = knowledge_counts(cursor)

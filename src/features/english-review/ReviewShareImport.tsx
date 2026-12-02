@@ -6,6 +6,14 @@ import type { Capabilities, ImportJob } from "./types";
 const MAX_CONSECUTIVE_POLL_ERRORS = 5;
 const MAX_POLL_DURATION_MS = 5 * 60 * 1000;
 const INVALID_TOKEN_MESSAGE = "密码/token错误，更新只能由owner进行";
+const IMPORT_FALLBACK_STATUS =
+  "Importing new messages and refreshing learning history and review cards…";
+const IMPORT_STAGE_STATUS: Record<string, string> = {
+  fetching_share: "Fetching the shared conversation…",
+  parsing_messages: "Parsing messages from the share…",
+  updating_knowledge: "Updating learning history…",
+  updating_cards: "Updating review cards…",
+};
 
 export function ReviewShareImport({
   capabilities,
@@ -59,6 +67,9 @@ export function ReviewShareImport({
           setStatus(job.error || "The import failed.");
           setJobId("");
           return;
+        }
+        if (job.state === "running") {
+          setStatus(IMPORT_STAGE_STATUS[job.stage ?? ""] ?? IMPORT_FALLBACK_STATUS);
         }
       } catch (cause) {
         if (
@@ -139,9 +150,7 @@ export function ReviewShareImport({
         throw new Error("The server did not start the import.");
       }
       setJobId(data.job_id);
-      setStatus(
-        "Importing new messages and refreshing learning history and review cards…",
-      );
+      setStatus(IMPORT_FALLBACK_STATUS);
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
         setStatus(INVALID_TOKEN_MESSAGE);

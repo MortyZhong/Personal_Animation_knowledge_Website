@@ -27,6 +27,7 @@ from mcp.client.stdio import stdio_client
 from app.config import BASE_DIR
 from app.db import connect
 from app.rag.ingest import fetch_share, normalize, share_id_from_url, write_postgres
+from app.rag.knowledge import warm_embedding_model
 
 CARD_COUNT = 10
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
@@ -45,6 +46,15 @@ JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 
 
+def warm_model() -> None:
+    started_at = time.monotonic()
+    try:
+        warm_embedding_model()
+        logging.info("Embedding model loaded in %.2f seconds", time.monotonic() - started_at)
+    except Exception:
+        logging.warning("Embedding model warmup failed", exc_info=True)
+
+
 def random_cards() -> list[dict]:
     with connect() as db:
         rows = db.execute(
@@ -59,10 +69,16 @@ def random_cards() -> list[dict]:
 
 
 def import_share(job_id: str, url: str) -> None:
+    def set_stage(stage: str) -> None:
+        with JOBS_LOCK:
+            if JOBS.get(job_id, {}).get("state") == "running":
+                JOBS[job_id]["stage"] = stage
+
     try:
         data = fetch_share(url, timeout_ms=60000, headed=False)
+        set_stage("parsing_messages")
         records = normalize(data, url)
-        counts, knowledge = write_postgres(data, records, url)
+        counts, knowledge = write_postgres(data, records, url, on_stage=set_stage)
         result = {
             "state": "complete",
             "messages_in_share": counts["seen"],
@@ -350,6 +366,7 @@ class LearningHandler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin in ALLOWED_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Max-Age", "86400")
             self.send_header(
                 "Access-Control-Allow-Headers", "Content-Type, Authorization"
             )
@@ -433,6 +450,7 @@ class LearningHandler(BaseHTTPRequestHandler):
                 return
             with JOBS_LOCK:
                 job = JOBS.get(path.removeprefix("/api/import-share/"))
+                job = dict(job) if job else None
             self.send_json(200, job) if job else self.send_json(
                 404, {"error": "Import not found"}
             )
@@ -481,7 +499,7 @@ class LearningHandler(BaseHTTPRequestHandler):
                     )
                     return
                 job_id = str(uuid.uuid4())
-                JOBS[job_id] = {"state": "running"}
+                JOBS[job_id] = {"state": "running", "stage": "fetching_share"}
             threading.Thread(
                 target=import_share, args=(job_id, url), daemon=True
             ).start()
@@ -536,6 +554,7 @@ def main() -> None:
     host = os.environ.get("REVIEW_HOST", "127.0.0.1")
     port = int(os.environ.get("REVIEW_PORT", "8000"))
     server = ThreadingHTTPServer((host, port), LearningHandler)
+    threading.Thread(target=warm_model, daemon=True).start()
     print(f"Learning API listening on {host}:{port}", flush=True)
     try:
         server.serve_forever()
